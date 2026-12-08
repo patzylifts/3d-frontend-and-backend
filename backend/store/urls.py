@@ -27,6 +27,7 @@ urlpatterns = [
     path('custom-pricing/', views.get_custom_pricing),
 
     path('admin/products/', admin_views.admin_get_products),
+    path('admin/products/<int:pk>/', admin_views.admin_get_product),
     path('admin/products/create/', admin_views.admin_create_product),
     path('admin/products/<int:pk>/update/', admin_views.admin_update_product),
     path('admin/products/<int:pk>/delete/', admin_views.admin_delete_product),

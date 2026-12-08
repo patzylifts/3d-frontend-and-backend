@@ -21,6 +21,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ValidationError
 from .delivery_schedule import ( get_available_delivery_slots, validate_delivery_schedule )
+from inventory.services import snapshot_order_item_requirements
 
 class MyTokenObtainPairView(TokenObtainPairView):
     serializer_class = MyTokenObtainPairSerializer
@@ -364,11 +365,15 @@ def create_order(request):
 
             for item in items:
                 if item.product:
-                    OrderItem.objects.create(
+                    order_item = OrderItem.objects.create(
                         order=order,
                         product=item.product,
                         quantity=item.quantity,
                         price=item.product.price
+                    )
+                    snapshot_order_item_requirements(
+                        order_item=order_item,
+                        product=item.product,
                     )
                 elif item.customization:
                     OrderItem.objects.create(
@@ -936,7 +941,6 @@ def remove_uploaded_cake_sample(request, order_id, upload_id):
         "images": remaining_images,
         "upload_ids": remaining_upload_ids,
     })
-    
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def update_uploaded_order(request, order_id):
@@ -978,4 +982,3 @@ def update_uploaded_order(request, order_id):
         "message": "Uploaded cake order updated.",
         "order_id": order.id,
     })
-    

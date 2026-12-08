@@ -62,6 +62,12 @@ function AdminProductCard({ product }) {
                         : product.description}
                 </p>
 
+                {(!product.requirements || product.requirements.length === 0) && (
+                    <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
+                        No ingredients or materials assigned
+                    </p>
+                )}
+
                 <div className="mt-1 grid grid-cols-2 gap-2">
                     <button
                         type="button"

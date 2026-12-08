@@ -3,3 +3,8 @@ node_modules
 
 # Environment variables
 .env
+
+# Environment variables
+.env
+.env.*
+!.env.example

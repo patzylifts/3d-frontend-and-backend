@@ -1,4 +1,5 @@
 # store/admin_views.py
+from django.db.models.deletion import ProtectedError
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAdminUser
@@ -16,13 +17,22 @@ from .serializers import (
 @permission_classes([IsAdminUser])
 def admin_get_products(request):
     products = Product.objects.all().order_by('-created_at')
-    serializer = ProductSerializer(products, many=True)
+    serializer = ProductSerializer(products, many=True, context={"request": request})
     return Response(serializer.data)
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_get_product(request, pk):
+    try:
+        product = Product.objects.get(id=pk)
+    except Product.DoesNotExist:
+        return Response({"error": "Product not found"}, status=status.HTTP_404_NOT_FOUND)
+    return Response(ProductSerializer(product, context={"request": request}).data)
 
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def admin_create_product(request):
-    serializer = ProductSerializer(data=request.data)
+    serializer = ProductSerializer(data=request.data, context={"request": request})
     if serializer.is_valid():
         serializer.save()
         return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -36,7 +46,7 @@ def admin_update_product(request, pk):
     except Product.DoesNotExist:
         return Response({"error": "Product not found"}, status=status.HTTP_404_NOT_FOUND)
 
-    serializer = ProductSerializer(product, data=request.data, partial=True)
+    serializer = ProductSerializer(product, data=request.data, partial=True, context={"request": request})
     if serializer.is_valid():
         serializer.save()
         return Response(serializer.data)
@@ -71,7 +81,13 @@ def admin_delete_product(request, pk):
             status=status.HTTP_409_CONFLICT,
         )
 
-    product.delete()
+    try:
+        product.delete()
+    except ProtectedError:
+        return Response(
+            {"error": "This product is referenced by historical order recipe snapshots and cannot be deleted."},
+            status=status.HTTP_409_CONFLICT,
+        )
     return Response({"message": "Product deleted"})
 
 @api_view(['GET'])

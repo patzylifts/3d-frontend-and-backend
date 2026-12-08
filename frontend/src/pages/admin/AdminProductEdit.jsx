@@ -3,6 +3,28 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { authFetch } from "../../utils/auth";
 import { getMediaUrl } from "../../utils/media";
+import RecipeRequirementsEditor from "../../components/admin/RecipeRequirementsEditor";
+
+async function getProductSaveError(response, fallback) {
+    try {
+        const payload = await response.json();
+        const messages = [];
+        const collect = (value, path = "") => {
+            if (typeof value === "string") {
+                messages.push(path ? `${path}: ${value}` : value);
+            } else if (Array.isArray(value)) {
+                value.forEach((entry, index) => collect(entry, path === "requirements" ? `Recipe requirement ${index + 1}` : path));
+            } else if (value && typeof value === "object") {
+                Object.entries(value).forEach(([key, entry]) => collect(entry, path ? `${path} · ${key}` : key));
+            }
+        };
+        collect(payload);
+        if (messages.length) return messages.join("\n");
+    } catch {
+        // Use the fallback when the server response is not JSON.
+    }
+    return fallback;
+}
 
 function AdminProductEdit() {
     const BASEURL = import.meta.env.VITE_DJANGO_BASE_URL;
@@ -22,10 +44,14 @@ function AdminProductEdit() {
         category: "",
         image: null,
     });
+    const [requirements, setRequirements] = useState([]);
 
     useEffect(() => {
         Promise.all([
-            fetch(`${BASEURL}/api/products/${id}/`).then(res => res.json()),
+            authFetch(`${BASEURL}/api/admin/products/${id}/`).then(res => {
+                if (!res.ok) throw new Error("Failed to load product details");
+                return res.json();
+            }),
             fetch(`${BASEURL}/api/categories/`).then(res => res.json())
         ])
             .then(([productData, catData]) => {
@@ -37,6 +63,13 @@ function AdminProductEdit() {
                     image: null,
                 });
                 setCategories(catData);
+                setRequirements((productData.requirements || []).map((row) => ({
+                    inventory_item: row.inventory_item,
+                    required_quantity: row.required_quantity,
+                    inventory_item_name: row.inventory_item_name,
+                    category: row.category,
+                    unit: row.unit,
+                })));
                 setPreview(
                     getMediaUrl(
                         productData.image,
@@ -70,6 +103,7 @@ function AdminProductEdit() {
             data.append("description", formData.description);
             data.append("price", formData.price);
             data.append("category", formData.category);
+            data.append("requirements", JSON.stringify(requirements.map(({ inventory_item, required_quantity }) => ({ inventory_item, required_quantity }))));
             if (formData.image) data.append("image", formData.image);
 
             const res = await authFetch(
@@ -80,7 +114,7 @@ function AdminProductEdit() {
                 }
             );
 
-            if (!res.ok) throw new Error("Update failed");
+            if (!res.ok) throw new Error(await getProductSaveError(res, "Unable to update product. Please try again."));
             navigate("/admin/products");
         } catch (err) {
             alert(err.message);
@@ -187,6 +221,7 @@ function AdminProductEdit() {
                                     <textarea name="description" value={formData.description} onChange={handleChange} required rows="4"
                                         className="w-full p-3 bg-[#FCF8EE] border border-[#E6CCA2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#E6CCA2]" />
                                 </div>
+                                <RecipeRequirementsEditor baseUrl={BASEURL} requirements={requirements} onChange={setRequirements} />
                             </div>
 
                             <div className="flex gap-4 pt-4">

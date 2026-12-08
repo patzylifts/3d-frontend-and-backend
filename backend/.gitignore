@@ -29,3 +29,8 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/.env
+
+# Environment variables
+.env
+.env.*
+!.env.example

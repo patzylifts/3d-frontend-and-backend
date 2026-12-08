@@ -29,6 +29,8 @@ import AdminProductCreate from "./pages/admin/AdminProductCreate";
 import AdminProductDetailPage from "./pages/admin/AdminProductDetailPage";
 import AdminProductEdit from "./pages/admin/AdminProductEdit";
 import AdminSupportPage from "./pages/admin/AdminSupportPage";
+import AdminInventorySettings from "./pages/admin/AdminInventorySettings";
+import AdminInventoryPage from "./pages/admin/AdminInventoryPage";
 
 // Customer Page
 import CustomerProfile from "./pages/customer/CustomerProfile";
@@ -78,6 +80,8 @@ function App() {
                   <Route path="/admin/products/:id" element={<AdminProductDetailPage />} />
                   <Route path="/admin/products/:id/edit" element={<AdminProductEdit />} />
                   <Route path="/admin/support" element={<AdminSupportPage />} />
+                  <Route path="/admin/inventory" element={<AdminInventoryPage />} />
+                  <Route path="/admin/inventory-settings" element={<AdminInventorySettings />} />
                 </Route>
 
                 <Route path="/login" element={<Login />} />

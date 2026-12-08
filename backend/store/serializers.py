@@ -1,8 +1,14 @@
 # store/serializers.py
+import json
+
 from django.contrib.auth.models import User
 from django.core.validators import RegexValidator
+from django.db import transaction
 from django.db.models import Avg
 from rest_framework import serializers
+
+from inventory.serializers import ProductRequirementSerializer
+from inventory.services import replace_product_requirements
 
 from .models import ( AddonPricing, CakeCustomization, Cart, CartItem, Category, CustomCakePricing, Product, UserProfile, UploadedCakeRequest, )
 
@@ -40,6 +46,7 @@ class ProductSerializer(serializers.ModelSerializer):
 
     average_rating = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
+    requirements = ProductRequirementSerializer(many=True, required=False)
 
     class Meta:
         model = Product
@@ -53,9 +60,52 @@ class ProductSerializer(serializers.ModelSerializer):
             "image",
             "average_rating",
             "review_count",
+            "requirements",
             "created_at",
             "updated_at",
         ]
+
+    def to_internal_value(self, data):
+        requirements = data.get("requirements") if hasattr(data, "get") else None
+        if isinstance(requirements, str):
+            try:
+                requirements = json.loads(requirements)
+            except (TypeError, ValueError):
+                raise serializers.ValidationError({"requirements": "Enter a valid JSON list."})
+            if hasattr(data, "dict"):
+                data = data.dict()
+            else:
+                data = data.copy()
+            data["requirements"] = requirements
+        return super().to_internal_value(data)
+
+    def validate_requirements(self, requirements):
+        item_ids = [row["inventory_item"].id for row in requirements]
+        if len(item_ids) != len(set(item_ids)):
+            raise serializers.ValidationError("Each inventory item can only appear once.")
+        return requirements
+
+    def to_representation(self, instance):
+        representation = super().to_representation(instance)
+        request = self.context.get("request")
+        if not request or not request.user.is_staff:
+            representation.pop("requirements", None)
+        return representation
+
+    @transaction.atomic
+    def create(self, validated_data):
+        requirements = validated_data.pop("requirements", [])
+        product = super().create(validated_data)
+        replace_product_requirements(product=product, requirements=requirements)
+        return product
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        requirements = validated_data.pop("requirements", serializers.empty)
+        product = super().update(instance, validated_data)
+        if requirements is not serializers.empty:
+            replace_product_requirements(product=product, requirements=requirements)
+        return product
 
     def get_average_rating(self, obj):
         value = obj.reviews.aggregate(

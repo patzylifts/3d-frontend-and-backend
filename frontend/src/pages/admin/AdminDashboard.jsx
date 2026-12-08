@@ -323,6 +323,20 @@ export default function AdminDashboard() {
                     <div className="flex items-center gap-3">
                         <button
                             type="button"
+                            onClick={() => navigate("/admin/inventory")}
+                            className="px-5 py-2.5 bg-white border border-[#E6CCA2] hover:bg-[#F5EEDD] text-[#6E473B] font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-2 cursor-pointer"
+                        >
+                            Inventory Management
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => navigate("/admin/inventory-settings")}
+                            className="px-5 py-2.5 bg-white border border-[#E6CCA2] hover:bg-[#F5EEDD] text-[#6E473B] font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-2 cursor-pointer"
+                        >
+                            Inventory SMS Settings
+                        </button>
+                        <button
+                            type="button"
                             onClick={() => navigate("/admin/products/create")}
                             className="px-5 py-2.5 bg-[#AD4313] hover:bg-[#8F350E] text-white font-bold text-xs rounded-xl shadow-md hover:shadow-lg transition-all flex items-center gap-2 cursor-pointer active:scale-95"
                         >

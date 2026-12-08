@@ -15,6 +15,10 @@ from django.db.models import Count, Sum, Q, F, CharField
 from django.db.models.functions import Cast, Lower
 from datetime import date, timedelta
 from .utils_sms_notifications import send_order_status_sms
+from inventory.services import (
+    InventoryDeductionError,
+    deduct_order_inventory_and_mark_ready,
+)
 from payments.services import ( PaymentAlreadyCompletedError, PaymentGatewayError, expire_pending_checkout_sessions )
 from django.utils import timezone
 from store.delivery_schedule import validate_delivery_schedule
@@ -452,6 +456,40 @@ def admin_update_order_status(request, order_id):
             {"error": "Status is required"},
             status=400
         )
+
+    if new_status == "ready_for_delivery":
+        try:
+            order = deduct_order_inventory_and_mark_ready(
+                order_id=order_id,
+                actor=request.user,
+            )
+        except Order.DoesNotExist:
+            return Response({"error": "Order not found"}, status=404)
+        except InventoryDeductionError as exc:
+            error_data = {"error": str(exc)}
+            if exc.item_name is not None:
+                error_data.update({
+                    "inventory_item": exc.item_name,
+                    "required_quantity": str(exc.required),
+                    "available_quantity": str(exc.available),
+                    "unit": exc.unit,
+                })
+            return Response(error_data, status=exc.status_code)
+
+        try:
+            send_order_status_sms(order)
+            sms_sent = True
+        except Exception as e:
+            print("ORDER SMS ERROR:", str(e))
+            sms_sent = False
+
+        return Response({
+            "message": "Order status updated successfully.",
+            "order": OrderSerializer(order).data,
+            "sms_sent": sms_sent,
+            "trigger_sms": True,
+            "allow_rating": False,
+        })
 
     valid_transitions = {
         "pending_review": [

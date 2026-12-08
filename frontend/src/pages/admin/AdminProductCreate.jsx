@@ -2,6 +2,28 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getAccessToken } from "../../utils/auth";
+import RecipeRequirementsEditor from "../../components/admin/RecipeRequirementsEditor";
+
+async function getProductSaveError(response, fallback) {
+    try {
+        const payload = await response.json();
+        const messages = [];
+        const collect = (value, path = "") => {
+            if (typeof value === "string") {
+                messages.push(path ? `${path}: ${value}` : value);
+            } else if (Array.isArray(value)) {
+                value.forEach((entry, index) => collect(entry, path === "requirements" ? `Recipe requirement ${index + 1}` : path));
+            } else if (value && typeof value === "object") {
+                Object.entries(value).forEach(([key, entry]) => collect(entry, path ? `${path} · ${key}` : key));
+            }
+        };
+        collect(payload);
+        if (messages.length) return messages.join("\n");
+    } catch {
+        // Use the fallback when the server response is not JSON.
+    }
+    return fallback;
+}
 
 export default function AdminProductCreate() {
     const BASEURL = import.meta.env.VITE_DJANGO_BASE_URL;
@@ -9,6 +31,7 @@ export default function AdminProductCreate() {
 
     const [categories, setCategories] = useState([]);
     const [preview, setPreview] = useState(null);
+    const [requirements, setRequirements] = useState([]);
     const [formData, setFormData] = useState({
         name: "",
         description: "",
@@ -49,6 +72,7 @@ export default function AdminProductCreate() {
             data.append("description", formData.description);
             data.append("price", formData.price);
             data.append("category", formData.category);
+            data.append("requirements", JSON.stringify(requirements.map(({ inventory_item, required_quantity }) => ({ inventory_item, required_quantity }))));
             if (formData.image) data.append("image", formData.image);
 
             const res = await fetch(`${BASEURL}/api/admin/products/create/`, {
@@ -57,7 +81,7 @@ export default function AdminProductCreate() {
                 body: data,
             });
 
-            if (!res.ok) throw new Error("Failed to create product");
+            if (!res.ok) throw new Error(await getProductSaveError(res, "Unable to create product. Please try again."));
             navigate("/admin/products");
         } catch (err) {
             alert(err.message);
@@ -125,6 +149,7 @@ export default function AdminProductCreate() {
                                     className="w-full p-3 bg-[#FCF8EE] border border-[#E6CCA2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#E6CCA2]"
                                     onChange={handleChange} required />
                             </div>
+                            <RecipeRequirementsEditor baseUrl={BASEURL} requirements={requirements} onChange={setRequirements} />
                         </div>
                     </div>
 

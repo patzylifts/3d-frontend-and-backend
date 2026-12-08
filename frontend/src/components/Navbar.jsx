@@ -176,6 +176,7 @@ function Navbar() {
                                     )}
                                 </Link>
                                 <Link to="/admin/products" className={navLinkClass(isCurrentNav("/admin/products"))} aria-current={isCurrentNav("/admin/products") ? "page" : undefined} onClick={() => setIsMenuOpen(false)}>Products</Link>
+                                <Link to="/admin/inventory" className={navLinkClass(isCurrentNav("/admin/inventory"))} aria-current={isCurrentNav("/admin/inventory") ? "page" : undefined} onClick={() => setIsMenuOpen(false)}>Inventory</Link>
                             </>
                         )}
 
