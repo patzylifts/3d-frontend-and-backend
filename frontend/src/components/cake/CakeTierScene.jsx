@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { useGLTF, useTexture } from "@react-three/drei";
+import { TransformControls, useGLTF, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import { DEFAULT_FLAVOR, FLAVOR_VISUALS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
 import CakeInscription from "../CakeInscription";
@@ -11,10 +11,11 @@ import { getChocolateQuaternion } from "../../utils/chocolateRotation";
 import { findToppingPosition, TOPPING_PLACEMENT_GAP, TOPPING_SURFACE_OFFSET } from "../../utils/toppingDragPlacement.js";
 
 const TIER_MODEL_URLS = {
-    tier1: "https://cake-assets-decc.patrickticoy78.workers.dev/tier1/tier1.gltf",
-    tier2: "https://cake-assets-decc.patrickticoy78.workers.dev/tier2/tier2.gltf",
-    tier3: "https://cake-assets-decc.patrickticoy78.workers.dev/tier3/tier3.gltf",
-    tier4: "https://cake-assets-decc.patrickticoy78.workers.dev/tier4/tier4.gltf",
+    tier1: "https://pub-7d83e18859aa44c6be1fd8a7abf00b71.r2.dev/tiers/tier1/tier1.gltf",
+    tier2: "https://pub-7d83e18859aa44c6be1fd8a7abf00b71.r2.dev/tiers/tier2/tier2.gltf",
+    tier3: "https://pub-7d83e18859aa44c6be1fd8a7abf00b71.r2.dev/tiers/tier3/tier3.gltf",
+    tier4: "https://pub-7d83e18859aa44c6be1fd8a7abf00b71.r2.dev/tiers/tier4/tier4.gltf",
+    heart: "https://pub-7d83e18859aa44c6be1fd8a7abf00b71.r2.dev/tiers/heart/heart.gltf",
 };
 
 const TIER1_CHERRY_TEXTURE = "https://cake-assets-decc.patrickticoy78.workers.dev/tier1/Cherry.jpg";
@@ -69,7 +70,7 @@ const TOPPING_3D_CONFIG = {
         yOffset: -0.12,
         rotation: [0, 0, 0],
         // Narrowest ledge: (0.03531237 - 2 * 0.002) / 5.16109991 = 0.006067.
-        scale: 0.018,
+        scale: 0.00606,
         radius: 0.85,
     },
     sprinkles: {
@@ -187,6 +188,7 @@ const getFlavorMaterialProps = (flavorName, textureByFlavor, fallbackColor) => {
 
 const getCakeShape = (name) => {
     const lname = (name || "").toLowerCase();
+    if (lname.includes("heart")) return "heart";
     if (lname.includes("rectangle") || lname.includes("rect") || lname.includes("cube")) return "rectangle";
     if (lname.includes("round") || lname === "cake" || /^cake([._]\d+)?$/.test(lname)) return "round";
     return null;
@@ -342,13 +344,21 @@ function applyMaterialsToScene(scene, {
     cherryVisible = false,
     sprinklesVisible = false,
     tierIndex = 0,
+    designStyle = "simple",
+    cakeTheme = "birthday",
+    selectedDecoration = null,
+    selectedDecorations = [],
+    decorationTransforms = {},
 }) {
     if (!scene) return;
 
     const previous = sceneMaterialStates.get(scene);
     const updateScene = !previous || previous.form !== form || previous.tierIndex !== tierIndex ||
         previous.icingColor !== icingColor?.color || previous.cherryTexture !== cherryTexture ||
-        previous.cherryVisible !== cherryVisible || previous.sprinklesVisible !== sprinklesVisible;
+        previous.cherryVisible !== cherryVisible || previous.sprinklesVisible !== sprinklesVisible ||
+        previous.designStyle !== designStyle || previous.cakeTheme !== cakeTheme ||
+        previous.selectedDecoration !== selectedDecoration ||
+        previous.selectedDecorations?.join("|") !== selectedDecorations.join("|");
     const cherryMatProps = {
         color: "#FFFFFF",
         roughness: 0.42,
@@ -376,9 +386,11 @@ function applyMaterialsToScene(scene, {
                 lname.includes("round");
 
             child.visible =
-                (!isRectangleIcing && !isRoundIcing) ||
-                (isRoundIcing && form === 1) ||
-                (isRectangleIcing && form === 2);
+                designStyle === "drip" && (
+                    (!isRectangleIcing && !isRoundIcing) ||
+                    (isRoundIcing && form === 1) ||
+                    (isRectangleIcing && form === 2)
+                );
 
             child.material = new THREE.MeshPhysicalMaterial({
                 color: icingColor?.color || "#3B1F18",
@@ -409,6 +421,40 @@ function applyMaterialsToScene(scene, {
             return;
         }
 
+        const decorationBases = [
+            "birthday_topper1", "birthday_topper2", "happy_anniv_topper",
+            "wedding_topper", "congrats_topper", "figurine", "ginko_leaf",
+            "cute_flower", "giftbox", "mini_liquor", "hershey_kisses",
+            "ribbon", "oreo", "flower1", "flower2",
+        ];
+        const decorationKey = decorationBases.find((base) => lname.includes(base));
+        if (decorationKey) {
+            const isHeart = lname.includes("_heart") || form === 3 && !lname.includes("_round") && !lname.includes("_rect");
+            const isCompatibleWithShape =
+                !lname.includes("_round") && !lname.includes("_rectangle") && !lname.includes("_rect") && !lname.includes("_heart")
+                    || (lname.includes("_round") && form === 1)
+                    || ((lname.includes("_rectangle") || lname.includes("_rect")) && form === 2)
+                    || (isHeart && form === 3);
+            const selected = selectedDecorations.includes(decorationKey) ||
+                (selectedDecoration && lname.includes(String(selectedDecoration).toLowerCase()));
+            const themeCompatible =
+                !["birthday_topper1", "birthday_topper2", "happy_anniv_topper", "wedding_topper", "congrats_topper", "figurine"].includes(decorationKey)
+                || (decorationKey === "figurine" && cakeTheme === "wedding")
+                || (["birthday_topper1", "birthday_topper2"].includes(decorationKey) && cakeTheme === "birthday")
+                || (["happy_anniv_topper", "wedding_topper"].includes(decorationKey) && cakeTheme === "wedding")
+                || (decorationKey === "congrats_topper" && cakeTheme === "others");
+            child.visible = Boolean(selected && isCompatibleWithShape && themeCompatible);
+            child.userData.decorationKey = decorationKey;
+            if (child.visible) {
+                const transform = decorationTransforms[decorationKey];
+                if (transform?.position) child.position.set(...transform.position);
+                if (transform?.rotation) child.rotation.set(...transform.rotation);
+            }
+            child.castShadow = true;
+            child.receiveShadow = true;
+            return;
+        }
+
         if (lname.includes("cherry")) {
             // The selected topping is rendered with its configurable position below.
             child.visible = false;
@@ -433,7 +479,9 @@ function applyMaterialsToScene(scene, {
 
         const shape = getCakeShape(child.name);
         if (shape) {
-            child.visible = (shape === "round" && form === 1) || (shape === "rectangle" && form === 2);
+            child.visible = (shape === "round" && form === 1) ||
+                (shape === "rectangle" && form === 2) ||
+                (shape === "heart" && form === 3);
             cakeMeshes.push(child);
             return;
         }
@@ -443,6 +491,15 @@ function applyMaterialsToScene(scene, {
             lname.includes("cake_rectangle") ||
             lname.includes("cake_rect") ||
             (lname.includes("rect") && lname.includes("cake"));
+
+        const isHeart =
+            lname.includes("heart") ||
+            child.name === "Cake_Heart";
+        if (isHeart) {
+            child.visible = form === 3;
+            cakeMeshes.push(child);
+            return;
+        }
 
         const isRound =
             !isRect && (
@@ -460,6 +517,14 @@ function applyMaterialsToScene(scene, {
         if (isRect) {
             child.visible = form === 2;
             cakeMeshes.push(child);
+            return;
+        }
+
+        if (form === 3) {
+            child.visible = true;
+            cakeMeshes.push(child);
+            child.castShadow = true;
+            child.receiveShadow = true;
             return;
         }
 
@@ -486,6 +551,20 @@ function applyMaterialsToScene(scene, {
         const flavorDefaultColor = defaultCakeColor?.[flavorName] || getFlavorMaterialProps(flavorName, textureByFlavor).color;
         const effectiveCakeColor = flavorName === "Ube Chiffon" ? flavorDefaultColor
             : tierColors[idx]?.cakeColorOverride ?? flavorDefaultColor;
+        const hasDefaultModelAppearance = flavorName === DEFAULT_FLAVOR &&
+            tierColors[idx]?.cakeColorOverride == null;
+        if (hasDefaultModelAppearance) {
+            const originalMaterials = mesh.userData.originalModelMaterials;
+            if (originalMaterials) {
+                mesh.material = Array.isArray(originalMaterials)
+                    ? originalMaterials.map((material) => material.clone())
+                    : originalMaterials.clone();
+            }
+            cakeLayers.set(mesh, { material: mesh.material, flavorName, cakeColor: effectiveCakeColor });
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            return;
+        }
         const materialProps = getFlavorMaterialProps(flavorName, textureByFlavor, effectiveCakeColor);
         const previousLayer = cakeLayers.get(mesh);
         if (!previousLayer || previousLayer.material !== mesh.material) {
@@ -504,15 +583,46 @@ function applyMaterialsToScene(scene, {
         mesh.castShadow = true;
         mesh.receiveShadow = true;
     });
+
+    if (updateScene && sortedCakeMeshes.length) {
+        scene.updateWorldMatrix(true, true);
+        let topY = -Infinity;
+        sortedCakeMeshes.forEach((mesh) => {
+            const bounds = new THREE.Box3().setFromObject(mesh);
+            topY = Math.max(topY, bounds.max.y);
+        });
+        if (Number.isFinite(topY)) {
+            scene.traverse((child) => {
+                if (!child.isMesh || !child.visible || !child.userData.decorationKey) return;
+                const transform = decorationTransforms[child.userData.decorationKey];
+                if (!transform?.position && !child.userData.decorationTopAdjusted) {
+                    child.updateWorldMatrix(true, false);
+                    const decorationBounds = new THREE.Box3().setFromObject(child);
+                    if (!decorationBounds.isEmpty()) {
+                        child.position.y += topY - decorationBounds.min.y;
+                        child.updateWorldMatrix(true, false);
+                        child.userData.decorationTopAdjusted = true;
+                    }
+                }
+            });
+        }
+    }
+
     sceneMaterialStates.set(scene, {
         form, tierIndex, icingColor: icingColor?.color, cherryTexture, cherryVisible, sprinklesVisible,
+        designStyle, cakeTheme, selectedDecoration, selectedDecorations,
         cakeMeshes: sortedCakeMeshes, cakeLayers,
     });
 }
 
-export function CakeTierScene({ selectedTierIndex, autoSpin, cakeGroupRef, controlsRef, onReady, readOnlyToppings = false }) {
-    const activeTierUrl = TIER_MODEL_URLS[`tier${selectedTierIndex + 1}`] || TIER_MODEL_URLS.tier1;
-    const loadedTier = useGLTF(activeTierUrl);
+export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin, cakeGroupRef, controlsRef, onReady, readOnlyToppings = false }) {
+    const customization = useCustomization();
+    const form = customization.form;
+    const selectedTierIndex = form === 3 ? 0 : requestedTierIndex;
+    const activeTierUrl = form === 3
+        ? TIER_MODEL_URLS.heart
+        : TIER_MODEL_URLS[`tier${selectedTierIndex + 1}`] || TIER_MODEL_URLS.tier1;
+    const loadedTier = useGLTF(activeTierUrl, "https://www.gstatic.com/draco/versioned/decoders/1.5.7/");
     // Each canvas needs its own scene graph and material instances. Reusing the
     // cached scene reparents it when several rotatable previews are mounted.
     const activeTier = useMemo(() => {
@@ -520,15 +630,18 @@ export function CakeTierScene({ selectedTierIndex, autoSpin, cakeGroupRef, contr
         const copyMaterial = (material) => material.clone();
         const scene = loadedTier.scene.clone(true);
         scene.traverse((object) => {
-            if (object.isMesh) object.material = Array.isArray(object.material)
-                ? object.material.map(copyMaterial) : copyMaterial(object.material);
+            if (object.isMesh) {
+                object.material = Array.isArray(object.material)
+                    ? object.material.map(copyMaterial) : copyMaterial(object.material);
+                object.userData.originalModelMaterials = Array.isArray(object.material)
+                    ? object.material.map((material) => material.clone())
+                    : object.material.clone();
+            }
         });
         return { ...loadedTier, scene, materials: Object.fromEntries(Object.entries(loadedTier.materials).map(([name, material]) => [name, copyMaterial(material)])) };
     }, [loadedTier]);
     const { nodes, materials } = activeTier;
-    const customization = useCustomization();
     const {
-        form,
         cakeColor,
         tierColors,
         defaultCakeColor,
@@ -554,6 +667,15 @@ export function CakeTierScene({ selectedTierIndex, autoSpin, cakeGroupRef, contr
         inscriptionLayout,
         setInscriptionLayout,
         textSize,
+        designStyle,
+        cakeTheme,
+        selectedDecoration,
+        selectedDecorations,
+        activeDecoration,
+        decorationTransforms,
+        decorationTransformMode,
+        setDecorationTransform,
+        setActiveDecoration,
     } = customization;
 
     const tierKey = `tier${selectedTierIndex + 1}`;
@@ -605,7 +727,7 @@ export function CakeTierScene({ selectedTierIndex, autoSpin, cakeGroupRef, contr
         }
 
         const cakeBounds = new THREE.Box3();
-        const selectedShape = form === 1 ? "round" : "rectangle";
+        const selectedShape = form === 1 ? "round" : form === 3 ? "heart" : "rectangle";
 
         clone.traverse((child) => {
             if (!child.isMesh) return;
@@ -620,6 +742,7 @@ export function CakeTierScene({ selectedTierIndex, autoSpin, cakeGroupRef, contr
                 "cherry",
                 "sprinkle",
                 "plate",
+                "topper",
             ].some((part) => lname.includes(part));
 
             const shape = getCakeShape(child.name);
@@ -628,7 +751,11 @@ export function CakeTierScene({ selectedTierIndex, autoSpin, cakeGroupRef, contr
                 ((lname.includes("round") && selectedShape === "round") ||
                     ((lname.includes("rectangle") || lname.includes("rect")) && selectedShape === "rectangle"));
 
-            child.visible = !isTopping && (shape === selectedShape || isMatchingIcing);
+            child.visible = !isTopping && (
+                form === 3 ||
+                shape === selectedShape ||
+                isMatchingIcing
+            );
         });
 
         clone.updateMatrixWorld(true);
@@ -691,6 +818,11 @@ export function CakeTierScene({ selectedTierIndex, autoSpin, cakeGroupRef, contr
         cherryTexture,
         cherryVisible: cherry,
         sprinklesVisible: sprinkles,
+        designStyle,
+        cakeTheme,
+        selectedDecoration,
+        selectedDecorations,
+        decorationTransforms,
     }), [
         cakeColor,
         tierColors,
@@ -702,6 +834,11 @@ export function CakeTierScene({ selectedTierIndex, autoSpin, cakeGroupRef, contr
         cherryTexture,
         cherry,
         sprinkles,
+        designStyle,
+        cakeTheme,
+        selectedDecoration,
+        selectedDecorations,
+        decorationTransforms,
     ]);
 
     useLayoutEffect(() => {
@@ -711,6 +848,21 @@ export function CakeTierScene({ selectedTierIndex, autoSpin, cakeGroupRef, contr
         });
         onReady?.(true);
     }, [activeTier, matProps, selectedTierIndex, onReady]);
+
+    const activeDecorationObject = useMemo(() => {
+        if (!activeDecoration || !activeTier?.scene) return null;
+        let match = null;
+        activeTier.scene.traverse((object) => {
+            if (match || !object.isMesh) return;
+            const name = (object.name || "").toLowerCase();
+            if (!name.includes(activeDecoration)) return;
+            if (form === 1 && name.includes("_rect")) return;
+            if (form === 2 && name.includes("_round")) return;
+            if (form === 3 && (name.includes("_rect") || name.includes("_round"))) return;
+            match = object;
+        });
+        return match;
+    }, [activeTier, activeDecoration, form]);
 
     const toppingDrag = useToppingDragPlacement({ scene: activeTier.scene, cakeGroupRef, controlsRef, state: customization, readOnly: readOnlyToppings });
     const tierCount = selectedTierIndex + 1;
@@ -1047,6 +1199,37 @@ return (
                 scale={selectedTierIndex === 0 ? 1 : 0.9}
                 rotation={selectedTierIndex === 0 ? [0, 0, 0] : [0, Math.PI, 0]}
             />
+
+            {activeDecorationObject && !readOnlyToppings && (
+                <TransformControls
+                    object={activeDecorationObject}
+                    mode={decorationTransformMode === "rotate" ? "rotate" : "translate"}
+                    onDraggingChanged={(event) => {
+                        if (controlsRef?.current) controlsRef.current.enabled = !event.value;
+                    }}
+                    onMouseDown={() => {
+                        if (controlsRef?.current) controlsRef.current.enabled = false;
+                    }}
+                    onMouseUp={() => {
+                        if (controlsRef?.current) controlsRef.current.enabled = true;
+                    }}
+                    onObjectChange={() => {
+                        if (!activeDecorationObject || !activeDecoration) return;
+                        setDecorationTransform(activeDecoration, {
+                            position: [
+                                activeDecorationObject.position.x,
+                                activeDecorationObject.position.y,
+                                activeDecorationObject.position.z,
+                            ],
+                            rotation: [
+                                activeDecorationObject.rotation.x,
+                                activeDecorationObject.rotation.y,
+                                activeDecorationObject.rotation.z,
+                            ],
+                        });
+                    }}
+                />
+            )}
 
             {renderCustomToppings()}
             <CakeInscription

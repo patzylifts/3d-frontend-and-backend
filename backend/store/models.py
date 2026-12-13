@@ -64,6 +64,9 @@ class AddonPricing(models.Model):
     key = models.CharField(max_length=50, unique=True)
     name = models.CharField(max_length=100)
     price = models.DecimalField(max_digits=10, decimal_places=2)
+    blender_name = models.CharField(max_length=100, blank=True)
+    theme_group = models.CharField(max_length=50, blank=True)
+    active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["name"]
@@ -174,7 +177,7 @@ def calculate_custom_cake_price(*, shape="round", tier, size, flavor, has_candle
                                 has_balls=False, balls_size="medium",
                                 has_nuts=False,
                                 has_cherry=False, cherry_size="medium", cherry_count=1,
-                                has_sprinkles=False):
+                                has_sprinkles=False, selected_decorations=None):
     try:
         base_price = CustomCakePricing.objects.get(
             shape=shape,
@@ -206,10 +209,13 @@ def calculate_custom_cake_price(*, shape="round", tier, size, flavor, has_candle
         selected_addons.append(f"cherry_{cherry_size}")
     if has_sprinkles:
         selected_addons.append("sprinkles")
+    for decoration_key in (selected_decorations or []):
+        if decoration_key:
+            selected_addons.append(decoration_key)
 
     configured_addon_prices = dict(
         AddonPricing.objects
-        .filter(key__in=selected_addons)
+        .filter(key__in=selected_addons, active=True)
         .values_list("key", "price")
     )
     addon_total = sum(

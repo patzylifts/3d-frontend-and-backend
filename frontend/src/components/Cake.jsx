@@ -12,7 +12,7 @@ import { useThree } from '@react-three/fiber';
 import * as THREE from "three";
 
 export function Cake(props) {
-    const { nodes, materials } = useGLTF('https://cake-assets-decc.patrickticoy78.workers.dev/tier1/tier1.gltf');
+    const { nodes, materials } = useGLTF('https://pub-7d83e18859aa44c6be1fd8a7abf00b71.r2.dev/tiers/tier1/tier1.gltf', "https://www.gstatic.com/draco/versioned/decoders/1.5.7/");
     const plate = useGLTF('https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/scene.gltf');
     const { flavor, flavorTextureMap, form, cakeColor, icingColor, nuts, chocolate, balls, candle, candleNumber } = useCustomization();
     const material = flavorTextureMap?.[flavor] || flavor;
@@ -233,4 +233,4 @@ export function Cake(props) {
 }
 
 useGLTF.preload('https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/scene.gltf');
-useGLTF.preload('https://cake-assets-decc.patrickticoy78.workers.dev/tier1/tier1.gltf');
+useGLTF.preload('https://pub-7d83e18859aa44c6be1fd8a7abf00b71.r2.dev/tiers/tier1/tier1.gltf', "https://www.gstatic.com/draco/versioned/decoders/1.5.7/");

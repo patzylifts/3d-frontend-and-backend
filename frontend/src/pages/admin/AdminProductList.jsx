@@ -255,6 +255,22 @@ function AdminProductList() {
         "chocolate",
         "balls",
         "cherry",
+        "ginko_leaf",
+        "cute_flower",
+        "giftbox",
+        "mini_liquor",
+        "hershey_kisses",
+        "ribbon",
+        "oreo",
+        "flower1",
+        "flower2",
+        "figurine",
+        "birthday_topper1",
+        "birthday_topper2",
+        "congrats_topper",
+        "happy_anniv_topper",
+        "love_topper",
+        "wedding_topper",
     ], []);
 
     const getAddonSpec = (key = "") => {
@@ -400,6 +416,25 @@ function AdminProductList() {
             setDraftBasePrices((prev) => { const next = { ...prev }; delete next[item.id]; return next; });
         },
     });
+
+    const toggleAddonActive = async (item) => {
+        const savingId = `addon-active-${item.id}`;
+        setSavingKey(savingId);
+        try {
+            const res = await fetch(`${BASEURL}/api/admin/addon-pricing/${item.id}/update/`, {
+                method: "PATCH",
+                headers: { ...authHeaders(), "Content-Type": "application/json" },
+                body: JSON.stringify({ active: item.active === false }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "Failed to update add-on");
+            setAddonPrices((prev) => prev.map((p) => p.id === item.id ? data : p));
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            setSavingKey("");
+        }
+    };
 
     const saveAddonPrice = async (item) => await savePrice({
         url: `${BASEURL}/api/admin/addon-pricing/${item.id}/update/`,
@@ -968,6 +1003,16 @@ function AdminProductList() {
                                                         {/* ACTIONS */}
                                                         <td className="p-3.5 text-right">
                                                             <div className="flex items-center justify-end gap-1.5">
+                                                                <label className="mr-1 flex items-center gap-1 text-[10px] font-bold text-[#6E473B]" title="Active">
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={item.active !== false}
+                                                                        onChange={() => toggleAddonActive(item)}
+                                                                        className="accent-[#C05A11]"
+                                                                        disabled={savingKey === `addon-active-${item.id}`}
+                                                                    />
+                                                                    Active
+                                                                </label>
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => saveBasePrice(item)}
@@ -1084,7 +1129,7 @@ function AdminProductList() {
                             <div className="flex items-center justify-between pb-2 border-b border-[#E6DBCB]/30">
                                 <div>
                                     <h3 className="text-base font-black text-[#3D251E]">Toppings &amp; Add-on Custom Rules</h3>
-                                    <p className="text-xs text-[#8C6D58]">Configure price for Candle, Chocolate, Balls, Nuts, Cherry, and Sprinkles.</p>
+                                    <p className="text-xs text-[#8C6D58]">Configure prices and active status for toppings, toppers, and decorations.</p>
                                 </div>
                                 <span className="text-xs text-[#8C6D58] font-semibold">{addonPrices.length} items · {groupedAddonPrices.length} categories</span>
                             </div>
@@ -1129,6 +1174,11 @@ function AdminProductList() {
                                                                     <span className={`px-2.5 py-1 rounded-xl text-xs font-bold border inline-flex items-center gap-1 ${badgeColor}`}>
                                                                         {spec}
                                                                     </span>
+                                                                    {item.blender_name && (
+                                                                        <span className="mt-1 block text-[10px] text-[#8C6D58]">
+                                                                            {item.blender_name} · {item.theme_group || "All Themes"}
+                                                                        </span>
+                                                                    )}
                                                                 </td>
                                                                 <td className="p-3.5">
                                                                     <div className="flex items-center gap-1.5">

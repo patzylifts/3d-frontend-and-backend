@@ -26,7 +26,7 @@ class CustomCakePricingSerializer(serializers.ModelSerializer):
 class AddonPricingSerializer(serializers.ModelSerializer):
     class Meta:
         model = AddonPricing
-        fields = ['id', 'key', 'name', 'price']
+        fields = ['id', 'key', 'name', 'blender_name', 'theme_group', 'price', 'active']
         read_only_fields = ['id']
 
 class CategorySerializer(serializers.ModelSerializer):

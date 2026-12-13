@@ -5,7 +5,7 @@ export function createCakeCustomization(state, { tier, labels, previewImage }) {
     // Copy the complete design at submission time so later builder edits cannot
     // change the cart's saved cake or its per-layer material colors.
     return JSON.parse(JSON.stringify({
-        shape: state.form === 1 ? "round" : "rectangle",
+        shape: state.form === 1 ? "round" : state.form === 3 ? "heart" : "rectangle",
         cake_color: state.cakeColor.color,
         icing_color: state.icingColor.color,
         flavor: layerFlavors[0],
@@ -23,6 +23,12 @@ export function createCakeCustomization(state, { tier, labels, previewImage }) {
             ...state.toppingLayout,
             _preview: { version: 1, image: previewImage },
             _design: { version: 1, tier_flavor_overrides: state.selectedTierFlavorOverrides.slice(0, labels.length) },
+            _decorations: {
+                version: 1,
+                selected: state.selectedDecorations,
+                active: state.activeDecoration,
+                transforms: state.decorationTransforms,
+            },
             cherry: state.cherryLayouts,
             chocolate: state.chocolateLayouts,
             candle: { ...state.toppingLayout.candle, mode: state.candleMode, color: state.candleColor },

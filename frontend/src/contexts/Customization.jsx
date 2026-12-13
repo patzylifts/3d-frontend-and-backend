@@ -80,6 +80,18 @@ export const TOPPING_SIZES = {
     large: 1.2,
 };
 
+export const DECORATION_OPTIONS = [
+    { id: "ginko_leaf", label: "Ginkgo Leaf", themeGroup: "All Themes" },
+    { id: "cute_flower", label: "White Flower", themeGroup: "All Themes" },
+    { id: "giftbox", label: "Red Gift Box", themeGroup: "All Themes" },
+    { id: "mini_liquor", label: "Small Bottle", themeGroup: "All Themes" },
+    { id: "hershey_kisses", label: "Chocolate Kiss", themeGroup: "All Themes" },
+    { id: "ribbon", label: "Bow Ribbon", themeGroup: "All Themes" },
+    { id: "oreo", label: "Oreo Cookie", themeGroup: "All Themes" },
+    { id: "flower1", label: "Pink Rose", themeGroup: "All Themes" },
+    { id: "flower2", label: "Cream Rose", themeGroup: "All Themes" },
+];
+
 const DEFAULT_TOPPING_LAYOUT = {
     inscription: DEFAULT_CAKE_MESSAGE_LAYOUT,
     candle: { x: 50, y: 50, size: "small", mode: "gold", color: "gold" },
@@ -216,15 +228,28 @@ export const CustomizationProvider = (props) => {
 
     const initialState = props.initialState;
     const [form, setForm] = useState(
-        () => initialState?.shape === "rectangle" ? 2 : 1
+        () => initialState?.shape === "heart" ? 3 : initialState?.shape === "rectangle" ? 2 : 1
     );
     const [selectedTierIndex, setSelectedTierIndex] = useState(
         () => {
+            if (initialState?.shape === "heart") return 0;
             if (!initialState?.tier) return 0;
             const idx = CAKE_SIZES.findIndex(t => t.tier === initialState.tier);
             return idx === -1 ? 0 : idx;
         }
     );
+    const setCakeForm = (nextForm) => {
+        setForm(nextForm);
+        if (nextForm === 3) setSelectedTierIndex(0);
+        if (nextForm === 3) {
+            setSelectedDecorations((previous) => {
+                const next = previous.filter((id) => id !== "congrats_topper_rect");
+                if (!next.includes(activeDecoration)) setActiveDecoration(null);
+                setSelectedDecorationState(next[0] || null);
+                return next;
+            });
+        }
+    };
     const [selectedSize, setSelectedSize] = useState(
         () => initialState?.size || CAKE_SIZES[0].sizes[0]
     );
@@ -299,6 +324,63 @@ export const CustomizationProvider = (props) => {
     const [icingColor, setIcingColor] = useState(
         () => icingColors.find(c => c.color === initialState?.icing_color) || icingColors[0]
     );
+    const [designStyle, setDesignStyle] = useState(
+        () => initialState?.design_style === "drip" ? "drip" : "simple"
+    );
+    const [cakeTheme, setCakeThemeState] = useState(
+        () => ["birthday", "wedding", "others"].includes(initialState?.cake_theme) ? initialState.cake_theme : "birthday"
+    );
+    const [selectedDecoration, setSelectedDecorationState] = useState(
+        () => typeof initialState?.decoration === "string" ? initialState.decoration : null
+    );
+    const [selectedDecorations, setSelectedDecorations] = useState(
+        () => {
+            const saved = initialState?.topping_layout?._decorations?.selected;
+            if (Array.isArray(saved)) return saved.filter(Boolean);
+            return typeof initialState?.decoration === "string" ? [initialState.decoration] : [];
+        }
+    );
+    const [activeDecoration, setActiveDecoration] = useState(
+        () => typeof initialState?.decoration === "string" ? initialState.decoration : null
+    );
+    const [decorationTransforms, setDecorationTransforms] = useState(
+        () => initialState?.topping_layout?._decorations?.transforms && typeof initialState.topping_layout._decorations.transforms === "object"
+            ? initialState.topping_layout._decorations.transforms
+            : {}
+    );
+    const [decorationTransformMode, setDecorationTransformMode] = useState("translate");
+    const [loadingDecorations, setLoadingDecorations] = useState([]);
+
+    const setCakeTheme = (theme) => {
+        setCakeThemeState(theme);
+        setSelectedDecorations((previous) => previous.filter((id) =>
+            !["birthday_topper1", "birthday_topper2", "happy_anniv_topper", "wedding_topper", "congrats_topper_rect", "figurine"].includes(id)
+        ));
+        setActiveDecoration(null);
+        setSelectedDecorationState(null);
+    };
+    const setSelectedDecoration = (decoration) => {
+        setSelectedDecorations((previous) => {
+            const removing = previous.includes(decoration);
+            const next = removing ? previous.filter((id) => id !== decoration) : [...previous, decoration];
+            setSelectedDecorationState(next[0] || null);
+            setActiveDecoration(removing ? null : decoration);
+            if (!removing) {
+                setLoadingDecorations((current) => [...new Set([...current, decoration])]);
+                window.setTimeout(() => setLoadingDecorations((current) => current.filter((id) => id !== decoration)), 350);
+            } else {
+                setLoadingDecorations((current) => current.filter((id) => id !== decoration));
+            }
+            return next;
+        });
+    };
+    const setDecorationTransform = (decoration, transform) => {
+        if (!decoration) return;
+        setDecorationTransforms((previous) => ({
+            ...previous,
+            [decoration]: transform,
+        }));
+    };
     const [basePrices, setBasePrices] = useState([]);
     const [addonPrices, setAddonPrices] = useState([]);
     const [pricingLoading, setPricingLoading] = useState(true);
@@ -546,7 +628,7 @@ export const CustomizationProvider = (props) => {
     }, [BASEURL]);
 
     const getBasePrice = () => {
-        const currentShape = form === 2 ? "rectangle" : "round";
+        const currentShape = form === 1 ? "round" : form === 3 ? "heart" : "rectangle";
         const configuredPrice = basePrices.find((item) =>
             (item.shape || "round") === currentShape &&
             item.tier === tier.tier &&
@@ -622,25 +704,31 @@ export const CustomizationProvider = (props) => {
             addonsPrice += getAddonPrice("sprinkles");
         }
 
+        (selectedDecorations || []).forEach((decorationKey) => {
+            const addon = addonPrices.find((item) => item.key === decorationKey);
+            if (addon && addon.active !== false) addonsPrice += Number(addon.price);
+        });
+
         return getBasePrice() + addonsPrice;
     };
 
     const handleTierChange = (idx) => {
+        if (form === 3) return;
         setSelectedTierIndex(idx);
         setSelectedSize(CAKE_SIZES[idx].sizes[0]);
     };
 
     const generateRandomCake = () => {
-        const randomForm = Math.random() < 0.5 ? 1 : 2;
+        const randomForm = [1, 2, 3][Math.floor(Math.random() * 3)];
         const randomTierIdx = Math.floor(Math.random() * CAKE_SIZES.length);
         const randomCakeColor = cakeColors[Math.floor(Math.random() * cakeColors.length)];
         const randomFlavor = flavors[Math.floor(Math.random() * flavors.length)];
         const decorationOptions = ["candle", "chocolate", "balls", "nuts", "cherry", "sprinkles"];
         const randomDecoration = decorationOptions[Math.floor(Math.random() * decorationOptions.length)];
 
-        setForm(randomForm);
-        setSelectedTierIndex(randomTierIdx);
-        setSelectedSize(CAKE_SIZES[randomTierIdx].sizes[0]);
+        setCakeForm(randomForm);
+        setSelectedTierIndex(randomForm === 3 ? 0 : randomTierIdx);
+        setSelectedSize(CAKE_SIZES[randomForm === 3 ? 0 : randomTierIdx].sizes[0]);
         setCakeColor(randomCakeColor);
         setIcingColor(icingColors[Math.floor(Math.random() * icingColors.length)]);
         setCandleNumber(Math.floor(Math.random() * 100) + 1);
@@ -690,7 +778,7 @@ export const CustomizationProvider = (props) => {
         <CustomizationContext.Provider
             value={{
                 form,
-                setForm,
+                setForm: setCakeForm,
                 selectedTierIndex,
                 setSelectedTierIndex: handleTierChange,
                 selectedSize,
@@ -707,6 +795,20 @@ export const CustomizationProvider = (props) => {
                 icingColors,
                 icingColor,
                 setIcingColor,
+                designStyle,
+                setDesignStyle,
+                cakeTheme,
+                setCakeTheme,
+                selectedDecoration,
+                setSelectedDecoration,
+                selectedDecorations,
+                loadingDecorations,
+                activeDecoration,
+                setActiveDecoration,
+                decorationTransforms,
+                setDecorationTransform,
+                decorationTransformMode,
+                setDecorationTransformMode,
                 flavors,
                 flavor,
                 setFlavor,

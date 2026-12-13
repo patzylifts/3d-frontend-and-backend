@@ -5,7 +5,7 @@ import { OrbitControls, ContactShadows } from "@react-three/drei";
 import { DndContext, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import { useLocation, useNavigate } from "react-router-dom";
 import * as THREE from "three";
-import { CAKE_SIZES, CustomizationProvider, DEFAULT_FLAVOR, FLAVOR_VISUALS, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
+import { CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, DEFAULT_FLAVOR, FLAVOR_VISUALS, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
 import { useCart } from "../context/CartContext";
 import CakeModel, { TierLoadingFallback } from "../components/cake/CakeModel";
 import { TIER_TOP_RADIUS } from "../components/cake/tierConfig";
@@ -31,6 +31,15 @@ import {
     XCircle,
     MousePointer,
     HandGrab,
+    Heart,
+    Leaf,
+    Flower2,
+    Gift,
+    Wine,
+    Candy,
+    Ribbon,
+    PartyPopper,
+    Crown,
 } from "lucide-react";
 import './BuildBentoPage.css';
 
@@ -468,6 +477,13 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         tierColors, customizeCakeColorPerTier, setCustomizeCakeColorPerTier,
         setTierCakeColorOverride, resetTierCakeColors,
         icingColors, icingColor, setIcingColor,
+        designStyle, setDesignStyle,
+        cakeTheme, setCakeTheme,
+        selectedDecoration, setSelectedDecoration,
+        selectedDecorations,
+        loadingDecorations,
+        activeDecoration, setActiveDecoration,
+        decorationTransformMode, setDecorationTransformMode,
         form, setForm,
         flavors, flavor, setFlavor,
         candle, setCandle,
@@ -485,6 +501,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         calculatePrice,
         pricingLoading,
         pricingError,
+        addonPrices,
         toppingLayout,
         setToppingPosition,
         setToppingSize,
@@ -547,6 +564,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
     const handleSizeChange = (e) => setSelectedSize(e.target.value);
     const handleShapeChange = (newForm) => {
         setForm(newForm);
+        if (newForm === 3) setSelectedTierIndex(0);
     };
     const placementLayout = {
         ...toppingLayout,
@@ -616,52 +634,9 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                 Design Your Cake
             </h2>
 
-            {/* ── Tier & Size ── */}
-            <ConfiguratorSection
-                title="1. Tier & Size"
-                isOpen={openSection === "tier"}
-                onToggle={() => toggleSection("tier")}
-            >
-                <h3 className="text-xs font-semibold tracking-wider text-[#A05A2C] uppercase mb-3">Tier Layout</h3>
-                <div className="flex flex-wrap gap-2 mb-4">
-                    {CAKE_SIZES.map((item, idx) => (
-                        <button
-                            key={item.tier}
-                            type="button"
-                            className={`px-4 py-2 text-sm font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 ${selectedTierIndex === idx
-                                ? "bg-[#C05A11] border-[#C05A11] text-white font-semibold shadow-md shadow-[#C05A11]/20"
-                                : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FDF6E2]"
-                                }`}
-                            onClick={() => {
-                                setSelectedTierIndex(idx);
-                                setSelectedSize(CAKE_SIZES[idx].sizes[0]);
-
-                            }}
-                        >
-                            {item.tier}
-                        </button>
-                    ))}
-                </div>
-
-                <h3 className="text-xs font-semibold tracking-wider text-[#A05A2C] uppercase mb-2">Base Dimensions</h3>
-                <div className="relative w-full">
-                    <select
-                        id="size-select"
-                        className="w-full px-4 py-2.5 text-sm rounded-xl bg-white border border-[#E6CCA2] text-[#6E473B] appearance-none focus:outline-none focus:border-[#C05A11] focus:ring-1 focus:ring-[#C05A11]/30 cursor-pointer"
-                        value={selectedSize}
-                        onChange={handleSizeChange}
-                    >
-                        {CAKE_SIZES[selectedTierIndex].sizes.map((s) => (
-                            <option key={s} value={s} className="bg-white text-[#6E473B]">{s}</option>
-                        ))}
-                    </select>
-                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[#A05A2C] pointer-events-none text-xs">▼</span>
-                </div>
-            </ConfiguratorSection>
-
             {/* ── Shape ── */}
             <ConfiguratorSection
-                title="2. Cake Base Shape"
+                title="1. Cake Base Shape"
                 isOpen={openSection === "shape"}
                 onToggle={() => toggleSection("shape")}
             >
@@ -686,12 +661,106 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                     >
                         <Square className="w-4 h-4" /> Rectangle
                     </button>
+                    <button
+                        type="button"
+                        className={`flex-1 py-2.5 text-sm font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 flex items-center justify-center gap-1.5 ${form === 3
+                            ? "bg-[#C05A11] border-[#C05A11] text-white font-semibold shadow-md shadow-[#C05A11]/20"
+                            : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FDF6E2]"
+                            }`}
+                        onClick={() => handleShapeChange(3)}
+                    >
+                        <Heart className="w-4 h-4" /> Heart
+                    </button>
+                </div>
+            </ConfiguratorSection>
+
+            {/* ── Tier & Size ── */}
+            {form !== 3 && <ConfiguratorSection
+                title="2. Tier & Size"
+                isOpen={openSection === "tier"}
+                onToggle={() => toggleSection("tier")}
+            >
+                <h3 className="text-xs font-semibold tracking-wider text-[#A05A2C] uppercase mb-3">Tier Layout</h3>
+                <div className="flex flex-wrap gap-2 mb-4">
+                    {CAKE_SIZES.map((item, idx) => (
+                        <button
+                            key={item.tier}
+                            type="button"
+                            className={`px-4 py-2 text-sm font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 ${selectedTierIndex === idx
+                                ? "bg-[#C05A11] border-[#C05A11] text-white font-semibold shadow-md shadow-[#C05A11]/20"
+                                : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FDF6E2]"}`}
+                            onClick={() => {
+                                setSelectedTierIndex(idx);
+                                setSelectedSize(CAKE_SIZES[idx].sizes[0]);
+                            }}
+                        >
+                            {item.tier}
+                        </button>
+                    ))}
+                </div>
+                <h3 className="text-xs font-semibold tracking-wider text-[#A05A2C] uppercase mb-2">Base Dimensions</h3>
+                <div className="relative w-full">
+                    <select
+                        id="size-select"
+                        className="w-full px-4 py-2.5 text-sm rounded-xl bg-white border border-[#E6CCA2] text-[#6E473B] appearance-none focus:outline-none focus:border-[#C05A11] focus:ring-1 focus:ring-[#C05A11]/30 cursor-pointer"
+                        value={selectedSize}
+                        onChange={handleSizeChange}
+                    >
+                        {CAKE_SIZES[selectedTierIndex].sizes.map((s) => (
+                            <option key={s} value={s} className="bg-white text-[#6E473B]">{s}</option>
+                        ))}
+                    </select>
+                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[#A05A2C] pointer-events-none text-xs">▼</span>
+                </div>
+            </ConfiguratorSection>}
+
+            {/* ── Design Style ── */}
+            <ConfiguratorSection
+                title="3. Design Style"
+                isOpen={openSection === "designStyle"}
+                onToggle={() => toggleSection("designStyle")}
+            >
+                <div className="flex gap-2">
+                    {["simple", "drip"].map((style) => (
+                        <button
+                            key={style}
+                            type="button"
+                            className={`flex-1 py-2.5 text-sm font-medium rounded-xl border capitalize ${designStyle === style
+                                ? "bg-[#C05A11] border-[#C05A11] text-white"
+                                : "bg-white border-[#E6CCA2] text-[#6E473B]"}`}
+                            onClick={() => setDesignStyle(style)}
+                        >
+                            {style}
+                        </button>
+                    ))}
+                </div>
+            </ConfiguratorSection>
+
+            {/* ── Cake Theme ── */}
+            <ConfiguratorSection
+                title="4. Cake Theme"
+                isOpen={openSection === "cakeTheme"}
+                onToggle={() => toggleSection("cakeTheme")}
+            >
+                <div className="flex flex-wrap gap-2">
+                    {[["birthday", "Birthday"], ["wedding", "Wedding / Anniversary"], ["others", "Others"]].map(([value, label]) => (
+                        <button
+                            key={value}
+                            type="button"
+                            className={`px-3 py-2 text-xs font-medium rounded-xl border ${cakeTheme === value
+                                ? "bg-[#C05A11] border-[#C05A11] text-white"
+                                : "bg-white border-[#E6CCA2] text-[#6E473B]"}`}
+                            onClick={() => setCakeTheme(value)}
+                        >
+                            {label}
+                        </button>
+                    ))}
                 </div>
             </ConfiguratorSection>
 
             {/* ── Flavor ── */}
             <ConfiguratorSection
-                title={selectedTierIndex === 0 ? "3. Flavor" : "3. Tier Flavor Layout"}
+                title={selectedTierIndex === 0 ? "5. Flavor" : "5. Tier Flavor Layout"}
                 isOpen={openSection === "flavor"}
                 onToggle={() => toggleSection("flavor")}
             >
@@ -750,8 +819,8 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
             </ConfiguratorSection>
 
             {/* ── Icing Color ── */}
-            <ConfiguratorSection
-                title="4. Icing Color"
+            {designStyle === "drip" && <ConfiguratorSection
+                title="6. Icing Color"
                 isOpen={openSection === "icingColor"}
                 onToggle={() => toggleSection("icingColor")}
             >
@@ -773,11 +842,11 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         </button>
                     ))}
                 </div>
-            </ConfiguratorSection>
+            </ConfiguratorSection>}
 
             {/* ── Cake Color ── */}
             <ConfiguratorSection
-                title="5. Cake Color"
+                title="7. Cake Color"
                 isOpen={openSection === "cakeColor"}
                 onToggle={() => toggleSection("cakeColor")}
             >
@@ -887,7 +956,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
 
             {/* ── Cake Message ── */}
             <ConfiguratorSection
-                title="6. Cake Message"
+                title="8. Cake Message"
                 isOpen={openSection === "message"}
                 onToggle={() => toggleSection("message")}
             >
@@ -949,10 +1018,85 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
 
             {/* ── Decorations ── */}
             <ConfiguratorSection
-                title="7. Decorations"
+                title="9. Decorations"
                 isOpen={openSection === "decorations"}
                 onToggle={() => toggleSection("decorations")}
             >
+                {(() => {
+                    const themeDecorations = cakeTheme === "birthday"
+                        ? [
+                            { id: "birthday_topper1", label: "Birthday Topper 1", Icon: PartyPopper },
+                            { id: "birthday_topper2", label: "Birthday Topper 2", Icon: PartyPopper },
+                        ]
+                        : cakeTheme === "wedding"
+                            ? [
+                                { id: "figurine", label: "Figurine", Icon: Crown },
+                                { id: "wedding_topper", label: "Wedding Topper", Icon: Heart },
+                                { id: "happy_anniv_topper", label: "Happy Anniversary Topper", Icon: Heart },
+                                { id: "love_topper", label: "Love Topper", Icon: Heart },
+                            ]
+                            : [{ id: "congrats_topper", label: "Congrats Topper", Icon: Sparkles }];
+                    const allDecorations = [
+                        ...themeDecorations,
+                        { id: "ginko_leaf", label: "Ginkgo Leaf", Icon: Leaf },
+                        { id: "cute_flower", label: "White Flower", Icon: Flower2 },
+                        { id: "giftbox", label: "Red Gift Box", Icon: Gift },
+                        { id: "mini_liquor", label: "Small Bottle", Icon: Wine },
+                        { id: "hershey_kisses", label: "Chocolate Kiss", Icon: Candy },
+                        { id: "ribbon", label: "Bow Ribbon", Icon: Ribbon },
+                        { id: "oreo", label: "Oreo Cookie", Icon: Cookie },
+                        { id: "flower1", label: "Pink Rose", Icon: Flower2 },
+                        { id: "flower2", label: "Cream Rose", Icon: Flower2 },
+                    ];
+                    return (
+                        <div className="grid grid-cols-2 gap-2 mb-3">
+                            {allDecorations
+                                .filter(({ id }) => {
+                                    const addon = (addonPrices || []).find((item) => item.key === id);
+                                    return !addon || addon.active !== false;
+                                })
+                                .map(({ id, label, Icon }) => {
+                                const isOn = (selectedDecorations || []).includes(id);
+                                return (
+                                    <button
+                                        key={id}
+                                        type="button"
+                                        className={`flex justify-between items-center px-3.5 py-2.5 text-xs font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 ${isOn
+                                            ? "bg-[#C05A11]/10 border-[#C05A11] text-[#A84E0E] font-semibold shadow-inner"
+                                            : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FFFDF9]"
+                                            }`}
+                                        onClick={() => setSelectedDecoration(id)}
+                                        aria-pressed={isOn}
+                                    >
+                                        <span className="flex items-center gap-1.5"><Icon className="w-3.5 h-3.5" /> {label}</span>
+                                        <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider ${isOn ? "bg-[#C05A11] text-white" : "bg-[#E6CCA2] text-[#6E473B]"}`}>
+                                            {(loadingDecorations || []).includes(id) ? "Loading" : isOn ? "ON" : "OFF"}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    );
+                })()}
+                {activeDecoration && (
+                    <div className="mb-3 flex items-center justify-between rounded-xl border border-[#E6CCA2] bg-[#FFFDF9] p-2">
+                        <span className="text-xs font-semibold text-[#6E473B]">Selected decoration</span>
+                        <div className="flex rounded-lg border border-[#E6CCA2] overflow-hidden">
+                            {["translate", "rotate"].map((mode) => (
+                                <button
+                                    key={mode}
+                                    type="button"
+                                    className={`px-3 py-1.5 text-[10px] font-bold uppercase ${decorationTransformMode === mode
+                                        ? "bg-[#C05A11] text-white"
+                                        : "bg-[#FDF6E2] text-[#6E473B]"}`}
+                                    onClick={() => setDecorationTransformMode(mode)}
+                                >
+                                    {mode === "translate" ? "Move" : "Rotate"}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                     {[
                         { label: "Candle", Icon: Flame, value: candle, set: setCandle },
@@ -1092,7 +1236,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
 
             {/* ── Topping Placement ── */}
             <ConfiguratorSection
-                title="8. Toppings Placement"
+                title="10. Toppings Placement"
                 isOpen={openSection === "placement"}
                 onToggle={() => toggleSection("placement")}
             >
@@ -1260,6 +1404,7 @@ function BuildBentoContent() {
         setSelectedTierIndex,
         selectedSize,
         setSelectedSize,
+        setActiveDecoration,
     } = useCustomization();
 
     const navigate = useNavigate();
@@ -1346,6 +1491,7 @@ function BuildBentoContent() {
                                         toneMappingExposure: 1.15,
                                         outputColorSpace: THREE.SRGBColorSpace,
                                     }}
+                                    onPointerMissed={() => setActiveDecoration(null)}
                                     onCreated={({ gl }) => {
                                         gl.domElement.addEventListener(
                                             "webglcontextlost",
@@ -1391,6 +1537,7 @@ function BuildBentoContent() {
 
                                     <OrbitControls
                                         ref={orbitControlsRef}
+                                        makeDefault
                                         enablePan={false}
                                         minDistance={3}
                                         maxDistance={12}
