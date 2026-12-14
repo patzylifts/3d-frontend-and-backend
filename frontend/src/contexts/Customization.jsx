@@ -80,6 +80,41 @@ export const TOPPING_SIZES = {
     large: 1.2,
 };
 
+const OCCASION_TOPPER_IDS = new Set([
+    "birthday_topper1",
+    "birthday_topper2",
+    "wedding_topper",
+    "happy_anniv_topper",
+    "love_topper",
+    "congrats_topper",
+    "congrats_topper_rect",
+]);
+const THEME_SPECIFIC_DECORATION_IDS = new Set([...OCCASION_TOPPER_IDS, "figurine"]);
+const OCCASION_TOPPERS_BY_THEME = {
+    birthday: new Set(["birthday_topper1", "birthday_topper2"]),
+    wedding: new Set(["wedding_topper", "happy_anniv_topper", "love_topper"]),
+    others: new Set(["congrats_topper", "congrats_topper_rect"]),
+};
+
+const getInitialSelectedDecorations = (initialState) => {
+    const saved = initialState?.topping_layout?._decorations?.selected;
+    const requested = Array.isArray(saved)
+        ? saved.filter(Boolean)
+        : typeof initialState?.decoration === "string" ? [initialState.decoration] : [];
+    const theme = ["birthday", "wedding", "others"].includes(initialState?.cake_theme)
+        ? initialState.cake_theme
+        : "birthday";
+    let hasOccasionTopper = false;
+    return requested.filter((id) => {
+        if (id === "figurine") return theme === "wedding";
+        if (!OCCASION_TOPPER_IDS.has(id)) return true;
+        if (!OCCASION_TOPPERS_BY_THEME[theme]?.has(id)) return false;
+        if (hasOccasionTopper) return false;
+        hasOccasionTopper = true;
+        return true;
+    });
+};
+
 export const DECORATION_OPTIONS = [
     { id: "ginko_leaf", label: "Ginkgo Leaf", themeGroup: "All Themes" },
     { id: "cute_flower", label: "White Flower", themeGroup: "All Themes" },
@@ -238,18 +273,6 @@ export const CustomizationProvider = (props) => {
             return idx === -1 ? 0 : idx;
         }
     );
-    const setCakeForm = (nextForm) => {
-        setForm(nextForm);
-        if (nextForm === 3) setSelectedTierIndex(0);
-        if (nextForm === 3) {
-            setSelectedDecorations((previous) => {
-                const next = previous.filter((id) => id !== "congrats_topper_rect");
-                if (!next.includes(activeDecoration)) setActiveDecoration(null);
-                setSelectedDecorationState(next[0] || null);
-                return next;
-            });
-        }
-    };
     const [selectedSize, setSelectedSize] = useState(
         () => initialState?.size || CAKE_SIZES[0].sizes[0]
     );
@@ -324,24 +347,33 @@ export const CustomizationProvider = (props) => {
     const [icingColor, setIcingColor] = useState(
         () => icingColors.find(c => c.color === initialState?.icing_color) || icingColors[0]
     );
-    const [designStyle, setDesignStyle] = useState(
-        () => initialState?.design_style === "drip" ? "drip" : "simple"
+    const [designStyle, setDesignStyleState] = useState(
+        () => initialState?.shape === "heart"
+            ? initialState?.design_style === "coquette" ? "coquette" : "simple"
+            : initialState?.design_style === "drip" ? "drip" : "simple"
     );
+    const setDesignStyle = (style) => {
+        const allowedStyles = form === 3 ? ["simple", "coquette"] : ["simple", "drip"];
+        if (!allowedStyles.includes(style)) return;
+        setDesignStyleState(style);
+    };
     const [cakeTheme, setCakeThemeState] = useState(
         () => ["birthday", "wedding", "others"].includes(initialState?.cake_theme) ? initialState.cake_theme : "birthday"
     );
     const [selectedDecoration, setSelectedDecorationState] = useState(
-        () => typeof initialState?.decoration === "string" ? initialState.decoration : null
-    );
-    const [selectedDecorations, setSelectedDecorations] = useState(
         () => {
-            const saved = initialState?.topping_layout?._decorations?.selected;
-            if (Array.isArray(saved)) return saved.filter(Boolean);
-            return typeof initialState?.decoration === "string" ? [initialState.decoration] : [];
+            const selected = getInitialSelectedDecorations(initialState);
+            return selected.includes(initialState?.decoration) ? initialState.decoration : selected[0] || null;
         }
     );
+    const [selectedDecorations, setSelectedDecorations] = useState(
+        () => getInitialSelectedDecorations(initialState)
+    );
     const [activeDecoration, setActiveDecoration] = useState(
-        () => typeof initialState?.decoration === "string" ? initialState.decoration : null
+        () => {
+            const selected = getInitialSelectedDecorations(initialState);
+            return selected.includes(initialState?.decoration) ? initialState.decoration : selected[0] || null;
+        }
     );
     const [decorationTransforms, setDecorationTransforms] = useState(
         () => initialState?.topping_layout?._decorations?.transforms && typeof initialState.topping_layout._decorations.transforms === "object"
@@ -352,17 +384,24 @@ export const CustomizationProvider = (props) => {
     const [loadingDecorations, setLoadingDecorations] = useState([]);
 
     const setCakeTheme = (theme) => {
+        if (theme === cakeTheme) return;
         setCakeThemeState(theme);
-        setSelectedDecorations((previous) => previous.filter((id) =>
-            !["birthday_topper1", "birthday_topper2", "happy_anniv_topper", "wedding_topper", "congrats_topper_rect", "figurine"].includes(id)
-        ));
+        setSelectedDecorations((previous) => {
+            const next = previous.filter((id) => !THEME_SPECIFIC_DECORATION_IDS.has(id));
+            setSelectedDecorationState(next[0] || null);
+            return next;
+        });
         setActiveDecoration(null);
-        setSelectedDecorationState(null);
     };
     const setSelectedDecoration = (decoration) => {
+        if (OCCASION_TOPPER_IDS.has(decoration) && !OCCASION_TOPPERS_BY_THEME[cakeTheme]?.has(decoration)) return;
         setSelectedDecorations((previous) => {
             const removing = previous.includes(decoration);
-            const next = removing ? previous.filter((id) => id !== decoration) : [...previous, decoration];
+            const next = removing
+                ? previous.filter((id) => id !== decoration)
+                : OCCASION_TOPPER_IDS.has(decoration)
+                    ? [...previous.filter((id) => !OCCASION_TOPPER_IDS.has(id)), decoration]
+                    : [...previous, decoration];
             setSelectedDecorationState(next[0] || null);
             setActiveDecoration(removing ? null : decoration);
             if (!removing) {
@@ -380,6 +419,20 @@ export const CustomizationProvider = (props) => {
             ...previous,
             [decoration]: transform,
         }));
+    };
+    const setCakeForm = (nextForm) => {
+        setForm(nextForm);
+        if (nextForm === 3) setSelectedTierIndex(0);
+        if (nextForm === 3 && (form !== 3 || designStyle === "drip")) setDesignStyleState("simple");
+        if (nextForm !== 3 && designStyle === "coquette") setDesignStyleState("simple");
+        if (nextForm === 3) {
+            setSelectedDecorations((previous) => {
+                const next = previous.filter((id) => id !== "congrats_topper_rect");
+                if (!next.includes(activeDecoration)) setActiveDecoration(null);
+                setSelectedDecorationState(next[0] || null);
+                return next;
+            });
+        }
     };
     const [basePrices, setBasePrices] = useState([]);
     const [addonPrices, setAddonPrices] = useState([]);

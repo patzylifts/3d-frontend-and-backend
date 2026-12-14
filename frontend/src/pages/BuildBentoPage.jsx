@@ -672,6 +672,11 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         <Heart className="w-4 h-4" /> Heart
                     </button>
                 </div>
+                {form === 3 && (
+                    <div role="note" className="mt-3 rounded-xl border border-[#E6CCA2] bg-[#FDF6E2] px-3 py-2.5 text-xs font-semibold text-[#6E473B]">
+                        Heart shape is available in Tier 1 (1 tier) only.
+                    </div>
+                )}
             </ConfiguratorSection>
 
             {/* ── Tier & Size ── */}
@@ -721,7 +726,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                 onToggle={() => toggleSection("designStyle")}
             >
                 <div className="flex gap-2">
-                    {["simple", "drip"].map((style) => (
+                    {(form === 3 ? ["simple", "coquette"] : ["simple", "drip"]).map((style) => (
                         <button
                             key={style}
                             type="button"
@@ -819,7 +824,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
             </ConfiguratorSection>
 
             {/* ── Icing Color ── */}
-            {designStyle === "drip" && <ConfiguratorSection
+            {(designStyle === "drip" || designStyle === "coquette") && <ConfiguratorSection
                 title="6. Icing Color"
                 isOpen={openSection === "icingColor"}
                 onToggle={() => toggleSection("icingColor")}

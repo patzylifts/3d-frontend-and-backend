@@ -34,3 +34,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+#skills
+.agents/
+.impeccable/

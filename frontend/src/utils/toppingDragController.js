@@ -101,6 +101,7 @@ export function createToppingDragController({ getCurrent, store, invalidate = ()
     let entries = new Map();
     const deferred = new Map();
     const raycaster = new THREE.Raycaster();
+    const framePosition = new THREE.Vector3();
     let surface;
     let surfaceKey;
     let active;
@@ -401,9 +402,10 @@ export function createToppingDragController({ getCurrent, store, invalidate = ()
                 isToppingPositionValid({ box: entry.box, position, ...controller.placementBounds(entry), obstacles });
         },
         apply(entry, position, publish = true) {
-            const accepted = position.clone();
-            const next = { ...entry, position: accepted };
-            entries = new Map(entries).set(entry.id, next);
+            const canReuseEntry = !publish && entries.get(entry.id) === entry && entry.position;
+            const accepted = canReuseEntry ? entry.position.copy(position) : position.clone();
+            const next = canReuseEntry ? entry : { ...entry, position: accepted };
+            if (!canReuseEntry) entries = new Map(entries).set(entry.id, next);
             if (/^cherry(?:-\d+)?$/.test(entry.id)) setCherryRefPosition(entry, accepted);
             else entry.object.matrix.makeTranslation(accepted.x - entry.anchor.x, accepted.y - entry.anchor.y, accepted.z - entry.anchor.z);
             entry.object.updateWorldMatrix(false, true);
@@ -590,7 +592,7 @@ export function createToppingDragController({ getCurrent, store, invalidate = ()
             active.target.y = controller.height(entry, active.target);
             if (entry.position.distanceToSquared(active.target) < 1e-12) return;
             // Exponential visual smoothing uses elapsed time, not frame count.
-            const position = entry.position.clone().lerp(active.target, -Math.expm1(-24 * delta));
+            const position = framePosition.copy(entry.position).lerp(active.target, -Math.expm1(-24 * delta));
             // Cross cherry tier steps directly; interpolating their height can
             // otherwise seat the cherry inside the taller tier's wall.
             if (active.surfaceHit && Math.abs(entry.position.y - active.target.y) > 0.08) position.copy(active.target);
