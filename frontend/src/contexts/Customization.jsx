@@ -114,7 +114,11 @@ const getInitialSelectedDecorations = (initialState) => {
         ? initialState.cake_theme
         : "birthday";
     let hasOccasionTopper = false;
+    const counts = new Map();
     return requested.filter((id) => {
+        const count = (counts.get(id) || 0) + 1;
+        counts.set(id, count);
+        if (count > (DECORATION_OPTIONS.find(option => option.id === id)?.max ?? 1)) return false;
         if (id === "figurine") return theme === "wedding";
         if (!OCCASION_TOPPER_IDS.has(id)) return true;
         if (!OCCASION_TOPPERS_BY_THEME[theme]?.has(id)) return false;
@@ -127,14 +131,18 @@ const getInitialSelectedDecorations = (initialState) => {
 export const DECORATION_OPTIONS = [
     { id: "ginko_leaf", label: "Ginkgo Leaf", themeGroup: "All Themes" },
     { id: "cute_flower", label: "White Flower", themeGroup: "All Themes" },
-    { id: "giftbox", label: "Red Gift Box", themeGroup: "All Themes" },
-    { id: "mini_liquor", label: "Small Bottle", themeGroup: "All Themes" },
-    { id: "hershey_kisses", label: "Chocolate Kiss", themeGroup: "All Themes" },
+    { id: "giftbox", label: "Red Gift Box", themeGroup: "All Themes", max: 5 },
+    { id: "mini_liquor", label: "Small Bottle", themeGroup: "All Themes", max: 5 },
+    { id: "hershey_kisses", label: "Chocolate Kiss", themeGroup: "All Themes", max: 12 },
     { id: "ribbon", label: "Bow Ribbon", themeGroup: "All Themes" },
     { id: "oreo", label: "Oreo Cookie", themeGroup: "All Themes" },
     { id: "flower1", label: "Pink Rose", themeGroup: "All Themes" },
-    { id: "flower2", label: "Cream Rose", themeGroup: "All Themes" },
+    { id: "flower2", label: "Red Rose", themeGroup: "All Themes" },
+    { id: "butterfly", label: "Butterfly", themeGroup: "All Themes" },
+    { id: "ball1", label: "Gold Ball", themeGroup: "All Themes" },
 ];
+
+export const BUTTERFLY_COLORS = { red: "#D91F36", purple: "#8B3BC6", pink: "#F361A6" };
 
 const DEFAULT_TOPPING_LAYOUT = {
     inscription: DEFAULT_CAKE_MESSAGE_LAYOUT,
@@ -395,8 +403,11 @@ export const CustomizationProvider = (props) => {
             ? initialState.topping_layout._decorations.metals
             : {}
     );
-    const [decorationTransformMode, setDecorationTransformMode] = useState("translate");
     const [loadingDecorations, setLoadingDecorations] = useState([]);
+    const [butterflyColor, setButterflyColor] = useState(() => {
+        const color = initialState?.topping_layout?._decorations?.butterfly_color;
+        return Object.hasOwn(BUTTERFLY_COLORS, color) ? color : "red";
+    });
 
     const setCakeTheme = (theme) => {
         if (theme === cakeTheme) return;
@@ -422,7 +433,16 @@ export const CustomizationProvider = (props) => {
             return next;
         });
     };
-    const removeSelectedDecoration = () => removeDecoration(activeDecoration);
+    const setDecorationCount = (id, value) => {
+        const max = DECORATION_OPTIONS.find(option => option.id === id)?.max;
+        if (!max || !selectedDecorations.includes(id)) return;
+        const count = Math.min(max, Math.max(1, Math.trunc(Number(value)) || 1));
+        // Keep one price key per piece. Only scene instances need unique IDs.
+        setSelectedDecorations(previous => [
+            ...previous.filter(key => key !== id), ...Array(count).fill(id),
+        ]);
+        setActiveDecoration(count === 1 ? id : `${id}-${count - 1}`);
+    };
     const removeDecoration = (decoration) => {
         if (!decoration) return;
         if (decoration === "candle") setCandle(false);
@@ -433,7 +453,14 @@ export const CustomizationProvider = (props) => {
         else if (/^chocolate-\d+$/.test(decoration) || /^cherry-\d+$/.test(decoration)) {
             rejectToppingAdditions([decoration]);
         } else if (decoration === "cherry") setCherry(false);
-        else {
+        else if (decoration.includes("-")) {
+            const [id, index] = decoration.split("-");
+            setSelectedDecorations(previous => {
+                // Several identical pieces can run out of room in the same render.
+                let occurrence = 0;
+                return previous.filter(key => key !== id || occurrence++ < Number(index));
+            });
+        } else {
             setSelectedDecorations((previous) => {
                 const next = previous.filter((id) => id !== decoration);
                 setSelectedDecorationState(next[0] || null);
@@ -902,6 +929,9 @@ export const CustomizationProvider = (props) => {
                 selectedDecoration,
                 setSelectedDecoration,
                 selectedDecorations,
+                setDecorationCount,
+                butterflyColor,
+                setButterflyColor,
                 loadingDecorations,
                 setLoadingDecorations,
                 removeDecoration,
@@ -911,9 +941,6 @@ export const CustomizationProvider = (props) => {
                 setDecorationTransform,
                 decorationMetals,
                 setDecorationMetal,
-                decorationTransformMode,
-                setDecorationTransformMode,
-                removeSelectedDecoration,
                 flavors,
                 flavor,
                 setFlavor,

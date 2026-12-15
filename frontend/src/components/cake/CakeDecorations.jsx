@@ -1,9 +1,10 @@
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useThree } from "@react-three/fiber";
+import { PivotControls } from "@react-three/drei";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { toast } from "react-toastify";
-import { DECORATION_OPTIONS, TOPPER_DECORATION_IDS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
+import { BUTTERFLY_COLORS, DECORATION_OPTIONS, TOPPER_DECORATION_IDS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
 import { useToppingDragStore } from "../ToppingDragControls";
 import { getTransformedToppingBox } from "../../utils/toppingDragPlacement";
 import { createDecorationPlacement } from "../../utils/decorationPlacement";
@@ -88,35 +89,54 @@ function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
     const object = asset === "candle_number" ? numberCandle(gltf.nodes, number) : gltf.scene.clone(true);
     const node = object.children[0];
     if (asset === "chocolate") node.quaternion.copy(getChocolateQuaternion(rotation, [2.87, -0.55, -2.38]));
-    if (asset === "cherry") node.scale.setScalar(0.00606);
     const bounds = getTransformedToppingBox(object, null);
     const extent = bounds.getSize(new THREE.Vector3());
     const footprint = Math.hypot(extent.x, extent.z);
     // Preserve authored proportions while fitting narrow upper tiers and scatter groups.
     // Leave room for the heart's notch throughout a full turn.
     const maxSpan = heartTopper ? 0.5 : asset === "sprinkles" ? 0.48 : asset === "nuts" ? 0.44 : 0.72;
-    const scale = Math.min(TOPPING_SIZES[size] || 1, width * maxSpan / footprint);
+    const scale = Math.min(asset === "butterfly" ? 0.32 : TOPPING_SIZES[size] || 1, width * maxSpan / footprint);
     const pivot = bounds.getCenter(new THREE.Vector3()).setY(bounds.min.y);
     object.position.copy(pivot).multiplyScalar(-scale);
     object.scale.setScalar(scale);
     bounds.translate(pivot.negate());
     bounds.min.multiplyScalar(scale);
     bounds.max.multiplyScalar(scale);
+    const materials = [];
     object.traverse((mesh) => {
         if (!mesh.isMesh) return;
         mesh.castShadow = mesh.receiveShadow = true;
+        if (asset === "butterfly") {
+            mesh.material = new THREE.MeshStandardMaterial({
+                color: "#111111", roughness: 0.55, side: THREE.DoubleSide,
+            });
+            materials.push(mesh.material);
+        } else if (asset === "flower2") {
+            mesh.material = mesh.material.clone();
+            mesh.material.color.set("#B81232");
+            mesh.material.metalness = 0;
+            mesh.material.roughness = 0.72;
+            materials.push(mesh.material);
+        }
     });
-    return { object, bounds };
+    return { object, bounds, materials };
 }
 
 function Decoration({ id, asset, surface, placement, layout, quantity, number, metal, selected, readOnly }) {
     const gltf = useCakeAsset(asset);
+    const { setActiveDecoration, butterflyColor } = useCustomization();
     const root = useRef();
     const width = Math.min(surface.maxX - surface.minX, surface.maxZ - surface.minZ);
     const topOnly = TOPPER_DECORATION_IDS.has(id) || id === "candle";
     const heartTopper = topOnly && surface.meshes.some((mesh) => mesh.userData.cakeBaseShape === "heart");
     const model = useMemo(() => buildModel(asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper),
         [asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper]);
+    useLayoutEffect(() => () => model.materials.forEach(material => material.dispose()), [model]);
+    useLayoutEffect(() => {
+        if (asset !== "butterfly") return;
+        const wings = model.object.getObjectByName("butterfly_color");
+        wings.material.color.set(BUTTERFLY_COLORS[butterflyColor] || BUTTERFLY_COLORS.red);
+    }, [asset, model, butterflyColor]);
     const material = useMemo(() => topOnly ? new THREE.MeshStandardMaterial({
         metalness: 1, roughness: 0.25,
     }) : null, [topOnly]);
@@ -132,23 +152,24 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
         [placement, id, model, surface, topOnly, quantity]);
     useLayoutEffect(() => {
         if (!selected || readOnly) return;
-        const parent = root.current;
-        const outline = new THREE.Box3Helper(model.bounds, "#C05A11");
-        outline.material.depthTest = false;
-        outline.material.transparent = true;
-        outline.renderOrder = 1000;
-        outline.raycast = () => {};
-        parent.add(outline);
-        return () => {
-            parent.remove(outline);
-            outline.dispose();
-        };
-    }, [selected, readOnly, model]);
+        return () => placement.cancel();
+    }, [selected, readOnly, placement]);
     return (
         <group ref={root} name={id} dispose={null}
-            onPointerDown={readOnly ? undefined : (event) => placement.pointerDown(id, event)}>
+            onPointerDown={readOnly ? undefined : (event) => {
+                if (event.isPrimary === false || (event.button !== 0 && event.pointerType !== "touch")) return;
+                event.stopPropagation();
+                setActiveDecoration(id);
+            }}>
             {material && <MetalLighting material={material} />}
-            <primitive object={model.object} />
+            <PivotControls enabled={selected && !readOnly} disableScaling={true}
+                activeAxes={[true, false, true]} anchor={[0, -1, 0]}
+                autoTransform={false} fixed scale={75} depthTest={false}
+                onDragStart={() => placement.beginGizmo(id)}
+                onDrag={(_local, _delta, world) => placement.dragGizmo(id, world)}
+                onDragEnd={() => placement.end()}>
+                <primitive object={model.object} />
+            </PivotControls>
         </group>
     );
 }
@@ -199,8 +220,13 @@ export function CakeDecorations({ placement, surface, readOnly }) {
         return () => window.cancelIdleCallback(handle);
     }, [theme, readOnly]);
 
+    const copies = new Map();
     const items = selectedDecorations.filter((id) => secondary.has(id) || theme.includes(id))
-        .map((id) => ({ id, asset: id, metal: state.decorationMetals[id] }));
+        .map((asset) => {
+            const index = copies.get(asset) || 0;
+            copies.set(asset, index + 1);
+            return { id: index ? `${asset}-${index}` : asset, asset, metal: state.decorationMetals[asset] };
+        });
     if (state.candle) items.push({
         id: "candle", asset: state.candleMode === "number" ? "candle_number" : "candle_single",
         number: state.candleNumber, layout: toppingLayout.candle, metal: state.candleMetal,

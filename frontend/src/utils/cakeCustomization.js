@@ -29,6 +29,7 @@ export function createCakeCustomization(state, { tier, labels, previewImage }) {
                 active: state.activeDecoration,
                 transforms: state.decorationTransforms,
                 metals: state.decorationMetals,
+                butterfly_color: state.butterflyColor,
             },
             cherry: state.cherryLayouts,
             chocolate: state.chocolateLayouts,

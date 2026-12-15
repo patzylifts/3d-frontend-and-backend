@@ -49,6 +49,7 @@ export function readSurface(scene, parent, round, tierCount = 1) {
     // Round tiers 1 and 2 include stray geometry above the actual frosting.
     // Resolve the caps by projected face area, including on one-tier cakes.
     const faces = [];
+    const wallVertices = [];
     const normal = new THREE.Vector3();
     const edge = new THREE.Vector3();
     meshes.forEach((mesh) => {
@@ -57,6 +58,7 @@ export function readSurface(scene, parent, round, tierCount = 1) {
         const positions = mesh.geometry.attributes.position;
         const vertices = Array.from({ length: positions.count }, (_, index) =>
             mesh.getVertexPosition(index, new THREE.Vector3()).applyMatrix4(transform));
+        if (tierCount > 1) for (const vertex of vertices) wallVertices.push(vertex);
         const indices = mesh.geometry.index;
         const vertexAt = (i) => vertices[indices ? indices.getX(i) : i];
         for (let i = 0; i + 2 < (indices?.count ?? positions.count); i += 3) {
@@ -90,6 +92,11 @@ export function readSurface(scene, parent, round, tierCount = 1) {
             candidate.maxZ - candidate.minZ > previous.maxZ - previous.minZ + 0.04)) tiers.push(candidate);
     }
     const surface = tiers[0] || makeSurface([], -Infinity, round, meshes);
+    // A rounded cap can be narrower than the wall beside a cherry on the ledge below.
+    for (const tier of tiers.slice(1)) {
+        const above = wallVertices.filter(v => v.y > tier.topY + TOPPING_PLACEMENT_GAP && v.y <= surface.topY + 0.01);
+        tier.upperWall = makeSurface(above, tier.topY, round, meshes);
+    }
     surface.ledges = { ...tiers.at(-1), topY: surface.topY, ...(tiers.length > 1 ? { tiers } : {}) };
     return surface;
 }

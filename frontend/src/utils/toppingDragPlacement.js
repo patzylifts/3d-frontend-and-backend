@@ -233,7 +233,7 @@ function getCherryWallOutline(tier) {
     ];
 }
 
-function getCherryLedgePlanes(tier) {
+export function getCherryLedgePlanes(tier) {
     if (cherryLedgePlanes.has(tier)) return cherryLedgePlanes.get(tier);
     const outline = getCherryWallOutline(tier);
     const area = outline.reduce((sum, point, index) => {
