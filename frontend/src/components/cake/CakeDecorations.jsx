@@ -8,6 +8,7 @@ import { useToppingDragStore } from "../ToppingDragControls";
 import { getTransformedToppingBox } from "../../utils/toppingDragPlacement";
 import { createDecorationPlacement } from "../../utils/decorationPlacement";
 import { getChocolateQuaternion } from "../../utils/chocolateRotation";
+import { buildSurfaceScatter } from "../../utils/scatterPlacement";
 import { clearCakeAsset, preloadCakeAsset, useCakeAsset } from "./cakeAssets";
 
 const themeAssets = {
@@ -152,6 +153,23 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
     );
 }
 
+function SurfaceScatter({ id, surface }) {
+    const gltf = useCakeAsset(id);
+    const root = useRef();
+    const { invalidate } = useThree();
+    useLayoutEffect(() => {
+        const parent = root.current;
+        const model = buildSurfaceScatter(gltf.scene, surface, id, parent.parent);
+        parent.add(model);
+        invalidate();
+        return () => {
+            parent.remove(model);
+            model.traverse((mesh) => mesh.geometry?.dispose());
+        };
+    }, [gltf, surface, id, invalidate]);
+    return <group ref={root} name={id} dispose={null} />;
+}
+
 function MetalLighting({ material }) {
     const { scene, gl } = useThree();
     useLayoutEffect(() => {
@@ -202,8 +220,10 @@ export function CakeDecorations({ placement, surface, readOnly }) {
                 toast.error("Couldn’t load the decoration. Select it again to retry.");
             }}>
                 <Suspense fallback={<Loading id={item.id} />}>
-                    <Decoration {...item} selected={activeDecoration === item.id}
-                        surface={surface} placement={placement} readOnly={readOnly} />
+                    {item.id === "nuts" || item.id === "sprinkles"
+                        ? <SurfaceScatter id={item.id} surface={surface} />
+                        : <Decoration {...item} selected={activeDecoration === item.id}
+                            surface={surface} placement={placement} readOnly={readOnly} />}
                 </Suspense>
             </DecorationBoundary>
         ))}
