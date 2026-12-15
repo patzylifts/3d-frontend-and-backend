@@ -5,9 +5,10 @@ import { OrbitControls, ContactShadows } from "@react-three/drei";
 import { DndContext, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import { useLocation, useNavigate } from "react-router-dom";
 import * as THREE from "three";
-import { CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, DEFAULT_FLAVOR, FLAVOR_VISUALS, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
+import { CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, DEFAULT_FLAVOR, FLAVOR_VISUALS, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
 import { useCart } from "../context/CartContext";
 import CakeModel, { TierLoadingFallback } from "../components/cake/CakeModel";
+import { clearCakeAsset, preloadCakeAsset } from "../components/cake/cakeAssets";
 import { TIER_TOP_RADIUS } from "../components/cake/tierConfig";
 import CakeCompass from "../components/CakeCompass";
 import CakePreviewCapture from "../components/CakePreviewCapture";
@@ -40,6 +41,8 @@ import {
     Ribbon,
     PartyPopper,
     Crown,
+    LoaderCircle,
+    Trash2,
 } from "lucide-react";
 import './BuildBentoPage.css';
 
@@ -483,12 +486,14 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         selectedDecorations,
         loadingDecorations,
         activeDecoration, setActiveDecoration,
+        removeSelectedDecoration,
+        decorationMetals, setDecorationMetal,
         decorationTransformMode, setDecorationTransformMode,
         form, setForm,
         flavors, flavor, setFlavor,
         candle, setCandle,
         candleMode, setCandleMode,
-        candleColor, setCandleColor,
+        candleMetal, setCandleColor,
         candleNumber, setCandleNumber,
         chocolate, setChocolate,
         chocolateCount, setChocolateCount, chocolateLayouts, setChocolateRotation,
@@ -553,6 +558,18 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
             document.removeEventListener("keydown", closeOnEscape);
         };
     }, [openTierColorPicker, customizeCakeColorPerTier, openSection, selectedTierFlavors]);
+    useEffect(() => {
+        if (!activeDecoration) return;
+        const removeOnDelete = (event) => {
+            if (event.key !== "Delete" || event.defaultPrevented) return;
+            const target = event.target;
+            if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+            event.preventDefault();
+            removeSelectedDecoration();
+        };
+        window.addEventListener("keydown", removeOnDelete);
+        return () => window.removeEventListener("keydown", removeOnDelete);
+    }, [activeDecoration, removeSelectedDecoration]);
     const isCakeColorAvailable = selectedTierFlavors.some((layerFlavor) => layerFlavor === DEFAULT_FLAVOR || layerFlavor === "Vanilla Chiffon");
 
     const toggleSection = (section) => {
@@ -1075,7 +1092,9 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                     >
                                         <span className="flex items-center gap-1.5"><Icon className="w-3.5 h-3.5" /> {label}</span>
                                         <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider ${isOn ? "bg-[#C05A11] text-white" : "bg-[#E6CCA2] text-[#6E473B]"}`}>
-                                            {(loadingDecorations || []).includes(id) ? "Loading" : isOn ? "ON" : "OFF"}
+                                            {(loadingDecorations || []).includes(id)
+                                                ? <span className="inline-flex items-center gap-1"><LoaderCircle className="w-3 h-3 animate-spin" /> Loading</span>
+                                                : isOn ? "ON" : "OFF"}
                                         </span>
                                     </button>
                                 );
@@ -1084,22 +1103,55 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                     );
                 })()}
                 {activeDecoration && (
-                    <div className="mb-3 flex items-center justify-between rounded-xl border border-[#E6CCA2] bg-[#FFFDF9] p-2">
-                        <span className="text-xs font-semibold text-[#6E473B]">Selected decoration</span>
-                        <div className="flex rounded-lg border border-[#E6CCA2] overflow-hidden">
-                            {["translate", "rotate"].map((mode) => (
+                    <div className="mb-3 rounded-xl border border-[#E6CCA2] bg-[#FFFDF9] p-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#6E473B]">Selected decoration</span>
+                            <div className="flex items-center gap-2">
+                                <div className="flex rounded-lg border border-[#E6CCA2] overflow-hidden">
+                                    {["translate", "rotate"].map((mode) => (
+                                        <button
+                                            key={mode}
+                                            type="button"
+                                            className={`px-3 py-1.5 text-[10px] font-bold uppercase ${decorationTransformMode === mode
+                                                ? "bg-[#C05A11] text-white"
+                                                : "bg-[#FDF6E2] text-[#6E473B]"}`}
+                                            onClick={() => setDecorationTransformMode(mode)}
+                                        >
+                                            {mode === "translate" ? "Move" : "Rotate"}
+                                        </button>
+                                    ))}
+                                </div>
                                 <button
-                                    key={mode}
                                     type="button"
-                                    className={`px-3 py-1.5 text-[10px] font-bold uppercase ${decorationTransformMode === mode
-                                        ? "bg-[#C05A11] text-white"
-                                        : "bg-[#FDF6E2] text-[#6E473B]"}`}
-                                    onClick={() => setDecorationTransformMode(mode)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[#E6CCA2] px-2.5 py-1.5 text-[10px] font-bold uppercase text-[#6E473B] hover:bg-[#FDF6E2]"
+                                    onClick={removeSelectedDecoration}
+                                    aria-label={`Remove ${activeDecoration.replaceAll("_", " ")}`}
+                                    aria-keyshortcuts="Delete"
                                 >
-                                    {mode === "translate" ? "Move" : "Rotate"}
+                                    <Trash2 className="h-3.5 w-3.5" /> Remove
                                 </button>
-                            ))}
+                            </div>
                         </div>
+                        {TOPPER_DECORATION_IDS.has(activeDecoration) && (
+                            <div className="mt-2 flex items-center justify-between gap-3 border-t border-[#E6CCA2]/70 pt-2">
+                                <span className="text-[11px] font-semibold text-[#6E473B]">Topper color</span>
+                                <div className="flex rounded-lg border border-[#E6CCA2] overflow-hidden bg-[#FDF6E2]">
+                                    {["gold", "silver"].map((metal) => (
+                                        <button
+                                            key={metal}
+                                            type="button"
+                                            className={`px-3 py-1.5 text-[10px] font-bold uppercase ${metal === (decorationMetals?.[activeDecoration] || "gold")
+                                                ? "bg-[#C05A11] text-white"
+                                                : "text-[#6E473B] hover:text-[#A84E0E]"}`}
+                                            onClick={() => setDecorationMetal(activeDecoration, metal)}
+                                            aria-pressed={metal === (decorationMetals?.[activeDecoration] || "gold")}
+                                        >
+                                            {metal}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
                     </div>
                 )}
                 <div className="grid grid-cols-2 gap-2">
@@ -1118,11 +1170,20 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                 ? "bg-[#C05A11]/10 border-[#C05A11] text-[#A84E0E] font-semibold shadow-inner"
                                 : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FFFDF9]"
                                 }`}
-                            onClick={() => set(!value)}
+                            aria-pressed={value}
+                            onClick={() => {
+                                const key = label.toLowerCase();
+                                const id = key === "cherry" || key === "chocolate" ? `${key}-0` : key;
+                                set(!value);
+                                if (!value) setActiveDecoration(id);
+                                else if (activeDecoration?.split("-")[0] === key) setActiveDecoration(null);
+                            }}
                         >
                             <span className="flex items-center gap-1.5"><Icon className="w-3.5 h-3.5" /> {label}</span>
                             <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider ${value ? "bg-[#C05A11] text-white" : "bg-[#E6CCA2] text-[#6E473B]"}`}>
-                                {value ? "ON" : "OFF"}
+                                {loadingDecorations.some((id) => id.split("-")[0] === label.toLowerCase())
+                                    ? <LoaderCircle className="w-3 h-3 animate-spin" aria-label="Loading" />
+                                    : value ? "ON" : "OFF"}
                             </span>
                         </button>
                     ))}
@@ -1159,26 +1220,25 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                             </div>
                         </div>
 
-                        {candleMode === "number" && (
-                            <div className="flex items-center justify-between gap-3 mb-3">
-                                <span className="text-xs font-semibold text-[#6E473B]">Candle Color</span>
-                                <div className="flex rounded-lg border border-[#E6CCA2] overflow-hidden bg-[#FDF6E2]">
-                                    {["white", "gold"].map((color) => (
-                                        <button
-                                            key={color}
-                                            type="button"
-                                            className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${candleColor === color
-                                                ? "bg-[#C05A11] text-white"
-                                                : "text-[#6E473B] hover:text-[#A84E0E]"
-                                                } ${color === "gold" ? "border-l border-[#E6CCA2]" : ""}`}
-                                            onClick={() => setCandleColor(color)}
-                                        >
-                                            {color}
-                                        </button>
-                                    ))}
-                                </div>
+                        <div className="flex items-center justify-between gap-3 mb-3">
+                            <span className="text-xs font-semibold text-[#6E473B]">Candle Color</span>
+                            <div className="flex rounded-lg border border-[#E6CCA2] overflow-hidden bg-[#FDF6E2]">
+                                {["gold", "silver"].map((color) => (
+                                    <button
+                                        key={color}
+                                        type="button"
+                                        className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${candleMetal === color
+                                            ? "bg-[#C05A11] text-white"
+                                            : "text-[#6E473B] hover:text-[#A84E0E]"
+                                            } ${color === "silver" ? "border-l border-[#E6CCA2]" : ""}`}
+                                        onClick={() => setCandleColor(color)}
+                                        aria-pressed={candleMetal === color}
+                                    >
+                                        {color === "gold" ? "Gold" : "Silver"}
+                                    </button>
+                                ))}
                             </div>
-                        )}
+                        </div>
 
                         {candleMode === "number" && (
                             <>
@@ -1405,6 +1465,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
 // ────── BuildBentoContent ──────
 function BuildBentoContent() {
     const {
+        form,
         selectedTierIndex,
         setSelectedTierIndex,
         selectedSize,
@@ -1415,6 +1476,9 @@ function BuildBentoContent() {
     const navigate = useNavigate();
     const [autoSpin, setAutoSpin] = useState(false);
     const [isCakeReady, setIsCakeReady] = useState(false);
+    const cakeAsset = form === 3 ? "heart" : `tier${selectedTierIndex + 1}`;
+    // Start just the selected base while the canvas and lazy scene initialize.
+    useEffect(() => { preloadCakeAsset(cakeAsset); }, [cakeAsset]);
 
     const cakeGroupRef = useRef(null);
     const orbitControlsRef = useRef(null);
@@ -1486,7 +1550,10 @@ function BuildBentoContent() {
                             Auto Spin
                         </button>
                         <div className="w-full h-full relative">
-                            <CanvasErrorBoundary onError={() => setIsCakeReady(true)}>
+                            <CanvasErrorBoundary onError={() => {
+                                clearCakeAsset(cakeAsset);
+                                setIsCakeReady(true);
+                            }}>
                                 <Canvas
                                     dpr={[1, 2]}
                                     camera={{ fov: 40, position: [0, 4, 5] }}
@@ -1521,7 +1588,7 @@ function BuildBentoContent() {
 
                                     <RealisticLighting />
 
-                                    <Suspense fallback={<TierLoadingFallback selectedTierIndex={selectedTierIndex} onReady={setIsCakeReady} />}>
+                                    <Suspense fallback={<TierLoadingFallback key={cakeAsset} selectedTierIndex={selectedTierIndex} onReady={setIsCakeReady} />}>
                                         <CakeModel
                                             selectedTierIndex={selectedTierIndex}
                                             autoSpin={autoSpin}

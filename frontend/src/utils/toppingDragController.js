@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { canCherryFitOnLedge, constrainToppingPosition, findToppingPosition, getToppingDragClientPoint, getToppingSurfaceHeight, getTransformedToppingBox, isToppingPositionValid, projectToppingDrag, TOPPING_PLACEMENT_GAP, TOPPING_SURFACE_OFFSET } from "./toppingDragPlacement.js";
+import { canCherryFitOnLedge, constrainToppingPosition, findToppingPosition, getToppingDragClientPoint, getToppingSurfaceHeight, isToppingPositionValid, projectToppingDrag, TOPPING_PLACEMENT_GAP, TOPPING_SURFACE_OFFSET } from "./toppingDragPlacement.js";
 import { getNumberCandleAbsolutePosition, getNumberCandleRelativePlacement, getNumberCandleResizePlacement, isNumberCandleRelativePlacement } from "./numberCandlePlacement.js";
 
 function setCherryRefPosition(entry, position) {
@@ -33,66 +33,63 @@ function makeSurface(vertices, topY, round, meshes) {
     return { minX: bounds.min.x, maxX: bounds.max.x, minZ: bounds.min.z, maxZ: bounds.max.z, topY, round, meshes, outline };
 }
 
-function readSurface(scene, parent, round, tierCount) {
+export function readSurface(scene, parent, round, tierCount = 1) {
     parent.updateWorldMatrix(true, true);
     const inverse = parent.matrixWorld.clone().invert();
     const meshes = [];
-    scene.traverse((mesh) => {
-        if (!mesh.isMesh || !mesh.visible) return;
-        const name = mesh.name.toLowerCase();
-        if (/candle|chandel|nut|bar|ball|cherry|sprinkle|plate/.test(name)) return;
-        if (/cake|icing|round|rect|cube/.test(name)) meshes.push(mesh);
+    scene.traverseVisible((mesh) => {
+        if (!mesh.isMesh || !mesh.geometry.attributes.position || mesh.userData.decorationKey) return;
+        // A shape suffix also occurs on flowers and toppers. Only cake layers
+        // and the active drip are usable for both cap and side raycasts.
+        if (mesh.userData.cakeBaseShape || mesh.userData.cakeDrip ||
+            /^(?:cake(?:_(?:round|rectangle|heart))?(?:[._]?\d+)?|heart|(?:round|rectangle)\d+(?:st|nd|rd|th)_layer|icing_(?:round|rectangle))$/i.test(mesh.name)) {
+            meshes.push(mesh);
+        }
     });
-    const bounds = new THREE.Box3();
-    meshes.forEach((mesh) => bounds.union(getTransformedToppingBox(mesh, parent)));
-    const top = [];
+    // Round tiers 1 and 2 include stray geometry above the actual frosting.
+    // Resolve the caps by projected face area, including on one-tier cakes.
     const faces = [];
-    const vertex = new THREE.Vector3();
-    const triangle = Array.from({ length: 3 }, () => new THREE.Vector3());
     const normal = new THREE.Vector3();
     const edge = new THREE.Vector3();
     meshes.forEach((mesh) => {
         const transform = new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld);
+        const winding = transform.determinant() < 0 ? -1 : 1;
         const positions = mesh.geometry.attributes.position;
-        for (let i = 0; i < positions.count; i += 1) {
-            mesh.getVertexPosition(i, vertex).applyMatrix4(transform);
-            if (vertex.y >= bounds.max.y - 0.08) {
-                top.push(vertex.clone());
-            }
-        }
-        if (tierCount <= 1) return;
-        // Lower tiers may share one mesh. Read upward-facing caps rather than
-        // treating mesh bounds (which include vertical walls) as usable ledges.
+        const vertices = Array.from({ length: positions.count }, (_, index) =>
+            mesh.getVertexPosition(index, new THREE.Vector3()).applyMatrix4(transform));
         const indices = mesh.geometry.index;
-        for (let i = 0; i < (indices?.count ?? positions.count); i += 3) {
-            triangle.forEach((point, corner) => mesh.getVertexPosition(indices ? indices.getX(i + corner) : i + corner, point).applyMatrix4(transform));
-            normal.subVectors(triangle[1], triangle[0]).cross(edge.subVectors(triangle[2], triangle[0]));
-            const heights = triangle.map((point) => point.y);
-            const y = Math.max(...heights);
-            if (normal.y > normal.length() * 0.5 && y - Math.min(...heights) <= 0.08) {
-                faces.push({ y, vertices: triangle.map((point) => point.clone()) });
+        const vertexAt = (i) => vertices[indices ? indices.getX(i) : i];
+        for (let i = 0; i + 2 < (indices?.count ?? positions.count); i += 3) {
+            const a = vertexAt(i), b = vertexAt(i + 1), c = vertexAt(i + 2);
+            normal.subVectors(b, a).cross(edge.subVectors(c, a));
+            const y = Math.max(a.y, b.y, c.y);
+            if (winding * normal.y > normal.length() * 0.5 && y - Math.min(a.y, b.y, c.y) <= 0.08) {
+                faces.push({ y, area: winding * normal.y / 2, a, b, c });
             }
         }
     });
-    if (!top.length) top.push(bounds.min.clone(), bounds.max.clone());
-    const surface = makeSurface(top, bounds.max.y, round, meshes);
     const levels = [];
     faces.sort((a, b) => b.y - a.y).forEach((face) => {
         let level = levels.at(-1);
         if (!level || level.y - face.y > 0.08) {
-            level = { y: face.y, vertices: [] };
+            level = { y: face.y, area: 0, vertices: new Set() };
             levels.push(level);
         }
-        level.vertices.push(...face.vertices);
+        level.area += face.area;
+        level.vertices.add(face.a).add(face.b).add(face.c);
     });
-    const tiers = [surface];
+    const minArea = levels.reduce((max, level) => Math.max(max, level.area), 0) * 0.01;
+    const tiers = [];
     for (const level of levels) {
+        if (tiers.length >= tierCount) break;
+        if (level.area < minArea) continue;
         const previous = tiers.at(-1);
-        const candidate = makeSurface(level.vertices, level.y, round, meshes);
-        if (tiers.length < tierCount && candidate.topY < previous.topY - 0.08 &&
+        const candidate = makeSurface([...level.vertices], level.y, round, meshes);
+        if (!previous || (
             candidate.maxX - candidate.minX > previous.maxX - previous.minX + 0.04 &&
-            candidate.maxZ - candidate.minZ > previous.maxZ - previous.minZ + 0.04) tiers.push(candidate);
+            candidate.maxZ - candidate.minZ > previous.maxZ - previous.minZ + 0.04)) tiers.push(candidate);
     }
+    const surface = tiers[0] || makeSurface([], -Infinity, round, meshes);
     surface.ledges = { ...tiers.at(-1), topY: surface.topY, ...(tiers.length > 1 ? { tiers } : {}) };
     return surface;
 }
@@ -106,6 +103,7 @@ export function createToppingDragController({ getCurrent, store, invalidate = ()
     let surfaceKey;
     let active;
     let messageFootprint;
+    let getExternalObstacles = () => [];
     let controlsEnabled;
     let reconcileQueued = false;
     const rejected = new Set();
@@ -188,6 +186,8 @@ export function createToppingDragController({ getCurrent, store, invalidate = ()
     };
     const controller = {
         get entries() { return entries; },
+        get surface() { return surface; },
+        setExternalObstacles(provider) { getExternalObstacles = typeof provider === "function" ? provider : () => []; },
         get hasUnplacedToppings() { return [...entries.values()].some((entry) => !entry.position); },
         isDragging: { current: false },
         requestReconcile() {
@@ -331,7 +331,8 @@ export function createToppingDragController({ getCurrent, store, invalidate = ()
         },
         messageObstacles() {
             return [...entries.values()].filter((entry) => entry.position)
-                .map((entry) => entry.messageBox.clone().translate(entry.position));
+                .map((entry) => entry.messageBox.clone().translate(entry.position))
+                .concat(getExternalObstacles());
         },
         placeMessage(box, position, messageSurface, { isPositionAllowed, fallback = position } = {}) {
             const obstacles = controller.messageObstacles();
@@ -352,6 +353,7 @@ export function createToppingDragController({ getCurrent, store, invalidate = ()
             const entry = entries.get(id);
             const message = includeMessage && entry && controller.messageObstacle(entry);
             if (message) obstacles.push(message);
+            obstacles.push(...getExternalObstacles(id));
             return obstacles;
         },
         constrain(entry, target) {
@@ -436,7 +438,7 @@ export function createToppingDragController({ getCurrent, store, invalidate = ()
         reconcile(surfaceReady = true) {
             if (controller.isDragging.current) return;
             const current = getCurrent();
-            const key = `${current.scene.uuid}:${current.state.form}:${current.state.selectedTierIndex}:${current.state.selectedSize || ""}`;
+            const key = `${current.scene.uuid}:${current.state.form}:${current.state.selectedTierIndex}:${current.state.selectedSize || ""}:${current.state.designStyle || ""}`;
             const surfaceChanged = surfaceKey !== key;
             if (surfaceChanged) {
                 if (!surfaceReady) return;

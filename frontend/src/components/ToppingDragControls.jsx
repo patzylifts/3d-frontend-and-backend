@@ -81,7 +81,7 @@ export function ToppingDragIndicator() {
     );
 }
 
-export function useToppingDragPlacement({ scene, cakeGroupRef, controlsRef, state, readOnly = false }) {
+export function useToppingDragPlacement({ scene, cakeGroupRef, controlsRef, state, readOnly = false, placement }) {
     const store = useToppingDragStore();
     const enabled = Boolean(store && cakeGroupRef && controlsRef);
     const latest = useRef(null);
@@ -115,11 +115,12 @@ export function useToppingDragPlacement({ scene, cakeGroupRef, controlsRef, stat
             { toastId: "cherry-fit-warning" }
         ),
     }));
+    if (placement) controller.setExternalObstacles(placement.obstacles);
     controller.enabled = enabled;
     controller.interactive = !readOnly;
-    useFrame((_, delta) => { if (enabled) controller.update(delta); });
+    useFrame((_, delta) => { if (enabled && !placement) controller.update(delta); });
     useEffect(() => {
-        if (!enabled || readOnly) return;
+        if (!enabled || readOnly || placement) return;
         const canvas = gl.domElement;
         const pointerTarget = canvas.ownerDocument || canvas;
         const onPointerMove = (event) => controller.pointerMove(event, camera, canvas);
@@ -130,18 +131,18 @@ export function useToppingDragPlacement({ scene, cakeGroupRef, controlsRef, stat
             pointerTarget.removeEventListener("pointermove", onPointerMove);
             pointerTarget.removeEventListener("pointerup", onPointerUp);
         };
-    }, [controller, enabled, readOnly, gl, camera]);
-    useLayoutEffect(() => { if (enabled) controller.reconcile(false); });
+    }, [controller, enabled, readOnly, gl, camera, placement]);
+    useLayoutEffect(() => { if (enabled && !placement) controller.reconcile(false); });
     useEffect(() => {
         if (!enabled) return;
-        store.controller = controller;
-        controller.reconcile();
+        store.controller = placement || controller;
+        if (!placement) controller.reconcile();
     });
     useEffect(() => () => {
         if (!enabled) return;
         controller.end();
-        if (store.controller === controller) store.controller = null;
-    }, [controller, store, enabled]);
+        if (store.controller === (placement || controller)) store.controller = null;
+    }, [controller, store, enabled, placement]);
     return controller;
 }
 

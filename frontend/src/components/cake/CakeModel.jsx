@@ -1,4 +1,4 @@
-import { lazy, useLayoutEffect } from "react";
+import { lazy, useLayoutEffect, useState } from "react";
 import { Html } from "@react-three/drei";
 import { getTierLoadingPosition } from "./tierConfig";
 
@@ -6,7 +6,13 @@ import { getTierLoadingPosition } from "./tierConfig";
 const Tier = lazy(() => import("./CakeTierScene").then((module) => ({ default: module.CakeTierScene })));
 
 export function TierLoadingFallback({ selectedTierIndex = 0, onReady }) {
-    useLayoutEffect(() => { onReady?.(false); }, [onReady]);
+    const [timedOut, setTimedOut] = useState(false);
+    useLayoutEffect(() => {
+        onReady?.(false);
+        const timer = setTimeout(() => setTimedOut(true), 20000);
+        return () => clearTimeout(timer);
+    }, [onReady, selectedTierIndex]);
+    if (timedOut) throw new Error("Cake assets timed out");
     return (
         <Html center position={getTierLoadingPosition(selectedTierIndex)} style={{ pointerEvents: "none" }}>
             <div role="status" aria-live="polite" data-tier-loading={selectedTierIndex + 1} className="h-14 w-14 animate-spin rounded-full border-[5px] border-[#F3E5D0] border-l-[#C05A11]">

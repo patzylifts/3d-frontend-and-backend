@@ -90,6 +90,15 @@ const OCCASION_TOPPER_IDS = new Set([
     "congrats_topper_rect",
 ]);
 const THEME_SPECIFIC_DECORATION_IDS = new Set([...OCCASION_TOPPER_IDS, "figurine"]);
+export const TOPPER_DECORATION_IDS = new Set([
+    "birthday_topper1",
+    "birthday_topper2",
+    "happy_anniv_topper",
+    "wedding_topper",
+    "congrats_topper",
+    "love_topper",
+    "figurine",
+]);
 const OCCASION_TOPPERS_BY_THEME = {
     birthday: new Set(["birthday_topper1", "birthday_topper2"]),
     wedding: new Set(["wedding_topper", "happy_anniv_topper", "love_topper"]),
@@ -227,7 +236,8 @@ const normalizeCandleNumber = (value) => {
 };
 
 const normalizeCandleMode = (value) => value === "number" ? "number" : "gold";
-const normalizeCandleColor = (value) => value === "white" ? "white" : "gold";
+// Keep older saved candle colors intact. White uses the silver finish in the customizer.
+const normalizeCandleColor = (value) => value === "silver" || value === "white" ? value : "gold";
 
 const DEFAULT_CAKE_PRICES = {
     tier1: { "Choco Moist": 1000, "Vanilla Chiffon": 900, "Ube Chiffon": 900 },
@@ -380,6 +390,11 @@ export const CustomizationProvider = (props) => {
             ? initialState.topping_layout._decorations.transforms
             : {}
     );
+    const [decorationMetals, setDecorationMetals] = useState(
+        () => initialState?.topping_layout?._decorations?.metals && typeof initialState.topping_layout._decorations.metals === "object"
+            ? initialState.topping_layout._decorations.metals
+            : {}
+    );
     const [decorationTransformMode, setDecorationTransformMode] = useState("translate");
     const [loadingDecorations, setLoadingDecorations] = useState([]);
 
@@ -402,16 +417,48 @@ export const CustomizationProvider = (props) => {
                 : OCCASION_TOPPER_IDS.has(decoration)
                     ? [...previous.filter((id) => !OCCASION_TOPPER_IDS.has(id)), decoration]
                     : [...previous, decoration];
-            setSelectedDecorationState(next[0] || null);
+            setSelectedDecorationState(removing ? next[0] || null : decoration);
             setActiveDecoration(removing ? null : decoration);
-            if (!removing) {
-                setLoadingDecorations((current) => [...new Set([...current, decoration])]);
-                window.setTimeout(() => setLoadingDecorations((current) => current.filter((id) => id !== decoration)), 350);
-            } else {
-                setLoadingDecorations((current) => current.filter((id) => id !== decoration));
+            return next;
+        });
+    };
+    const removeSelectedDecoration = () => removeDecoration(activeDecoration);
+    const removeDecoration = (decoration) => {
+        if (!decoration) return;
+        if (decoration === "candle") setCandle(false);
+        else if (decoration === "balls") setBalls(false);
+        else if (decoration === "nuts") setNuts(false);
+        else if (decoration === "sprinkles") setSprinkles(false);
+        else if (decoration === "chocolate") setChocolate(false);
+        else if (/^chocolate-\d+$/.test(decoration) || /^cherry-\d+$/.test(decoration)) {
+            rejectToppingAdditions([decoration]);
+        } else if (decoration === "cherry") setCherry(false);
+        else {
+            setSelectedDecorations((previous) => {
+                const next = previous.filter((id) => id !== decoration);
+                setSelectedDecorationState(next[0] || null);
+                return next;
+            });
+        }
+        setActiveDecoration((active) => active === decoration ? null : active);
+        setDecorationTransforms((previous) => {
+            const next = { ...previous };
+            delete next[decoration];
+            const match = /^(chocolate|cherry)-(\d+)$/.exec(decoration);
+            if (match) {
+                const [, kind, index] = match;
+                const count = kind === "chocolate" ? chocolateLayouts.length : cherryLayouts.length;
+                for (let i = Number(index); i + 1 < count; i++) {
+                    next[`${kind}-${i}`] = previous[`${kind}-${i + 1}`];
+                    delete next[`${kind}-${i + 1}`];
+                }
             }
             return next;
         });
+    };
+    const setDecorationMetal = (decoration, metal) => {
+        if (!TOPPER_DECORATION_IDS.has(decoration) || !["gold", "silver"].includes(metal)) return;
+        setDecorationMetals((previous) => ({ ...previous, [decoration]: metal }));
     };
     const setDecorationTransform = (decoration, transform) => {
         if (!decoration) return;
@@ -856,12 +903,17 @@ export const CustomizationProvider = (props) => {
                 setSelectedDecoration,
                 selectedDecorations,
                 loadingDecorations,
+                setLoadingDecorations,
+                removeDecoration,
                 activeDecoration,
                 setActiveDecoration,
                 decorationTransforms,
                 setDecorationTransform,
+                decorationMetals,
+                setDecorationMetal,
                 decorationTransformMode,
                 setDecorationTransformMode,
+                removeSelectedDecoration,
                 flavors,
                 flavor,
                 setFlavor,
@@ -877,6 +929,7 @@ export const CustomizationProvider = (props) => {
                 candleMode,
                 setCandleMode,
                 candleColor,
+                candleMetal: candleColor === "white" ? "silver" : candleColor,
                 setCandleColor,
                 candleNumber,
                 setCandleNumber,
