@@ -1168,7 +1168,7 @@ function AdminProductList() {
                                                         return (
                                                             <tr key={item.id} className="hover:bg-[#FCF8EE]/60 transition-colors">
                                                                 <td className="p-3.5 font-bold text-[#3D251E] text-sm">
-                                                                    {item.name.replace(/^(?:Candle|Chocolate|Balls|Cherry) \(([^)]+)\)$/, "$1")}
+                                                                    {item.key === "giftbox" ? "Gift Box" : item.name.replace(/^(?:Candle|Chocolate|Balls|Cherry) \(([^)]+)\)$/, "$1")}
                                                                 </td>
                                                                 <td className="p-3.5">
                                                                     <span className={`px-2.5 py-1 rounded-xl text-xs font-bold border inline-flex items-center gap-1 ${badgeColor}`}>

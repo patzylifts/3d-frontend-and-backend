@@ -1,9 +1,9 @@
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useThree } from "@react-three/fiber";
-import { PivotControls } from "@react-three/drei";
+import { useFrame, useThree } from "@react-three/fiber";
+import DecorationTransform from "./DecorationTransform";
 import * as THREE from "three";
 import { toast } from "react-toastify";
-import { BUTTERFLY_COLORS, DECORATION_OPTIONS, TOPPER_DECORATION_IDS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
+import { BUTTERFLY_COLORS, DECORATION_OPTIONS, giftBoxColor, TOPPER_DECORATION_IDS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
 import { useToppingDragStore } from "../ToppingDragControls";
 import { getTransformedToppingBox } from "../../utils/toppingDragPlacement";
 import { createDecorationPlacement } from "../../utils/decorationPlacement";
@@ -25,6 +25,9 @@ export function useDecorationPlacement(options) {
     const current = useRef();
     current.current = {
         ...options, camera, gl,
+        onResizeBlocked() {
+            toast.warning("Move another decoration to make room for this size.", { toastId: "decoration-size" });
+        },
         onNoSpace(id) {
             if (options.readOnlyToppings) return;
             options.customization.removeDecoration(id);
@@ -32,6 +35,7 @@ export function useDecorationPlacement(options) {
         },
     };
     const controller = useMemo(() => createDecorationPlacement(() => current.current, store, invalidate), [store, invalidate]);
+    useFrame((_, delta) => controller.updateSizes(delta));
     useEffect(() => {
         if (options.readOnlyToppings) return;
         const doc = gl.domElement.ownerDocument;
@@ -87,6 +91,7 @@ function numberCandle(nodes, value) {
 function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
     const object = asset === "candle_number" ? numberCandle(gltf.nodes, number) : gltf.scene.clone(true);
     const node = object.children[0];
+    if (asset === "oreo") node.rotation.set(0, 0, 0);
     if (asset === "chocolate") {
         // The bar node contains two complete bars. Measure only the lower one on this clone.
         if (node.children.length === 2) node.remove(node.children[1]);
@@ -110,7 +115,18 @@ function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
     object.traverse((mesh) => {
         if (!mesh.isMesh) return;
         mesh.castShadow = mesh.receiveShadow = true;
-        if (asset === "butterfly") {
+        if (asset === "ball1") {
+            mesh.material = new THREE.MeshStandardMaterial({
+                color: "#D4AF37", metalness: 0.9, roughness: 0.25, envMapIntensity: 0.65,
+            });
+            materials.push(mesh.material);
+        } else if (asset === "giftbox" && mesh.material.name.startsWith("giftbox.")) {
+            // The ribbon uses giftbox_tape and retains its original finish.
+            mesh.material = mesh.material.clone();
+            mesh.material.roughness = 0.43;
+            mesh.material.metalness = 0;
+            materials.push(mesh.material);
+        } else if (asset === "butterfly") {
             mesh.material = new THREE.MeshStandardMaterial({
                 color: "#111111", roughness: 0.55, side: THREE.DoubleSide,
             });
@@ -123,12 +139,27 @@ function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
             materials.push(mesh.material);
         }
     });
+    if (asset === "oreo") {
+        // Cache both bottom-centered poses once, before the user starts dragging.
+        const holder = new THREE.Group();
+        holder.add(object);
+        holder.rotation.x = Math.PI / 2;
+        const edgeContacts = [];
+        const edge = getTransformedToppingBox(holder, null, edgeContacts);
+        const offset = edge.getCenter(new THREE.Vector3()).setY(edge.min.y).negate();
+        edge.translate(offset);
+        edgeContacts.forEach(contact => contact.add(offset));
+        holder.rotation.x = 0;
+        return { object: holder, bounds, materials, contacts,
+            upright: { holder, offset, bounds: edge, contacts: edgeContacts } };
+    }
     return { object, bounds, materials, contacts };
 }
 
 function Decoration({ id, asset, surface, placement, layout, quantity, number, metal, selected, readOnly }) {
     const gltf = useCakeAsset(asset);
-    const { setActiveDecoration, butterflyColors } = useCustomization();
+    const { setActiveDecoration, butterflyColors, decorationTransforms } = useCustomization();
+    const color = asset === "giftbox" && giftBoxColor(decorationTransforms[id]?.color);
     const butterflyColor = butterflyColors?.[id];
     const root = useRef();
     const width = Math.min(surface.maxX - surface.minX, surface.maxZ - surface.minZ);
@@ -137,6 +168,9 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
     const model = useMemo(() => buildModel(asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper),
         [asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper]);
     useLayoutEffect(() => () => model.materials.forEach(material => material.dispose()), [model]);
+    useLayoutEffect(() => {
+        if (color) model.materials.forEach(material => material.color.set(color));
+    }, [model, color]);
     useLayoutEffect(() => {
         if (asset !== "butterfly") return;
         const wings = model.object.getObjectByName("butterfly_color");
@@ -153,29 +187,19 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
     }, [material, model]);
 
     // Removing one cherry or chocolate shifts the saved positions of later copies.
-    useLayoutEffect(() => placement.register(id, root.current, model.bounds, topOnly, layout, model.contacts),
+    useLayoutEffect(() => placement.register(id, root.current, model.bounds, topOnly, layout, model.contacts, model.upright),
         [placement, id, model, surface, topOnly, quantity]);
-    useLayoutEffect(() => {
-        if (!selected || readOnly) return;
-        return () => placement.cancel();
-    }, [selected, readOnly, placement]);
-    return (
+    return <>
         <group ref={root} name={id} dispose={null}
             onPointerDown={readOnly ? undefined : (event) => {
                 if (event.isPrimary === false || (event.button !== 0 && event.pointerType !== "touch")) return;
                 event.stopPropagation();
                 setActiveDecoration(id);
             }}>
-            <PivotControls enabled={selected && !readOnly} disableScaling={true}
-                activeAxes={[true, false, true]} anchor={[0, -1, 0]}
-                autoTransform={false} fixed scale={75} depthTest={false}
-                onDragStart={() => placement.beginGizmo(id)}
-                onDrag={(_local, _delta, world) => placement.dragGizmo(id, world)}
-                onDragEnd={() => placement.end()}>
-                <primitive object={model.object} />
-            </PivotControls>
+            <primitive object={model.object} />
         </group>
-    );
+        {selected && !readOnly && <DecorationTransform id={id} root={root} placement={placement} />}
+    </>;
 }
 
 function SurfaceScatter({ id, surface }) {

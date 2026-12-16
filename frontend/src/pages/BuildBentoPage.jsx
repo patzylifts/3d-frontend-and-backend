@@ -5,7 +5,7 @@ import { OrbitControls, ContactShadows } from "@react-three/drei";
 import { DndContext, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import { useLocation, useNavigate } from "react-router-dom";
 import * as THREE from "three";
-import { BUTTERFLY_COLORS, CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, DEFAULT_FLAVOR, FLAVOR_VISUALS, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
+import { BUTTERFLY_COLORS, CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, DEFAULT_FLAVOR, FLAVOR_VISUALS, GIFT_BOX_COLORS, giftBoxColor, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
 import { PiButterfly } from "react-icons/pi";
 import { useCart } from "../context/CartContext";
 import CakeModel, { TierLoadingFallback } from "../components/cake/CakeModel";
@@ -32,6 +32,9 @@ import {
     CheckCircle2,
     XCircle,
     MousePointer,
+    Move,
+    RotateCw,
+    Check,
     HandGrab,
     Heart,
     Leaf,
@@ -471,6 +474,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         selectedDecoration, setSelectedDecoration,
         selectedDecorations, setDecorationCount,
         butterflyColors, setButterflyColor,
+        decorationTransforms, setDecorationTransform,
         loadingDecorations,
         activeDecoration, setActiveDecoration,
         decorationMetals, setDecorationMetal,
@@ -1109,6 +1113,53 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         />
                     </label>
                 ))}
+                {DECORATION_OPTIONS.filter(({ id }) => id === "flower2" || id === "butterfly").map(({ id: asset, label }) =>
+                    selectedDecorations.filter(key => key === asset).map((_, index) => {
+                        const id = index ? `${asset}-${index}` : asset;
+                        const selected = decorationTransforms[id]?.size === "small" ? "small" : "medium";
+                        const title = `${label} ${index + 1} size`;
+                        return (
+                            <div key={id} role="group" aria-label={title} className="mb-3 flex items-center justify-between gap-2 text-xs font-semibold text-[#6E473B]">
+                                <span>{title}{activeDecoration === id && " · Selected"}</span>
+                                <div className="flex shrink-0 gap-1 rounded-lg border border-[#ECD9B4] bg-[#FDF6E2] p-1">
+                                    {["small", "medium"].map(size => (
+                                        <button key={size} type="button" aria-pressed={selected === size}
+                                            className="cursor-pointer rounded-md px-2.5 py-2 capitalize hover:bg-white aria-pressed:bg-[#C05A11] aria-pressed:text-white focus-visible:outline-2 focus-visible:outline-[#6E473B]"
+                                            onClick={() => {
+                                                setActiveDecoration(id);
+                                                setDecorationTransform(id, { size });
+                                            }}>
+                                            {size}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        );
+                    })
+                )}
+                {selectedDecorations.filter(id => id === "giftbox").map((asset, index) => {
+                    const id = index ? `${asset}-${index}` : asset;
+                    const selected = giftBoxColor(decorationTransforms[id]?.color);
+                    return (
+                        <fieldset key={id} className="mb-3 text-xs font-semibold text-[#6E473B]">
+                            <legend className="mb-1.5">Gift Box {index + 1} color{activeDecoration === id && " · Selected"}</legend>
+                            <div className="grid grid-cols-5 gap-1">
+                                {Object.entries(GIFT_BOX_COLORS).map(([name, color]) => (
+                                    <label key={name} className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border py-1.5 text-[11px] focus-within:ring-2 focus-within:ring-[#C05A11] ${selected === color
+                                        ? "border-[#C05A11] bg-[#FFF5E6]" : "border-transparent hover:bg-[#FFF5E6]"}`}>
+                                        <input type="radio" name={`giftbox_color-${index}`} value={color} className="sr-only"
+                                            checked={selected === color} onClick={() => setActiveDecoration(id)}
+                                            onChange={() => setDecorationTransform(id, { color })} />
+                                        <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-black/15" style={{ backgroundColor: color }}>
+                                            {selected === color && <Check size={15} strokeWidth={3} color={name === "Red" || name === "Black" ? "white" : "#111111"} />}
+                                        </span>
+                                        {name}
+                                    </label>
+                                ))}
+                            </div>
+                        </fieldset>
+                    );
+                })}
                 {selectedDecorations.filter(id => id === "butterfly").map((asset, index) => {
                     const id = index ? `${asset}-${index}` : asset;
                     const butterflyColor = butterflyColors[id] || "red";
@@ -1457,6 +1508,32 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
     );
 }
 
+function TransformToolbar({ mode, onChange }) {
+    const moving = mode === "translate";
+    const Icon = moving ? Move : RotateCw;
+    const button = "pointer-events-auto inline-flex items-center justify-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-0 sm:min-h-9 rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800";
+    return (
+        <div className="absolute top-2 sm:top-3 inset-x-0 z-30 flex flex-col items-center max-sm:landscape:items-start sm:gap-1.5 px-1 pointer-events-none">
+            <div role="group" aria-label="Transform mode" className="flex items-center gap-1 whitespace-nowrap rounded-full bg-white p-0.5 pl-3 sm:p-1 sm:pl-4 text-xs sm:text-sm font-semibold text-slate-800 shadow-md">
+                <span className="mr-1"><span className="hidden sm:inline">Transform </span>Mode:</span>
+                <button type="button" aria-pressed={moving} onClick={() => onChange("translate")}
+                    className={`${button} ${moving ? "bg-[#C05A11] text-white" : "hover:bg-orange-50"}`}>
+                    <Move aria-hidden="true" size={18} /> Move
+                </button>
+                <span aria-hidden="true" className="h-4 w-px bg-slate-200" />
+                <button type="button" aria-pressed={!moving} onClick={() => onChange("rotate")}
+                    className={`${button} ${!moving ? "bg-[#C05A11] text-white" : "hover:bg-violet-50"}`}>
+                    <RotateCw aria-hidden="true" size={18} /> Rotate
+                </button>
+            </div>
+            <div role="status" className={`hidden sm:flex items-center gap-2 rounded-xl px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs text-white shadow-sm ${moving ? "bg-[#C05A11]" : "bg-[#C05A11]"}`}>
+                <Icon aria-hidden="true" size={22} />
+                <span><strong>{moving ? "Drag / Move Mode" : "Rotate Mode"}</strong> — {moving ? "Click and drag the arrows to move." : "Drag the colored arcs to rotate."}</span>
+            </div>
+        </div>
+    );
+}
+
 // ────── BuildBentoContent ──────
 function BuildBentoContent() {
     const {
@@ -1466,6 +1543,7 @@ function BuildBentoContent() {
         selectedSize,
         setSelectedSize,
         setActiveDecoration,
+        transformMode, setTransformMode,
     } = useCustomization();
 
     const navigate = useNavigate();
@@ -1520,7 +1598,7 @@ function BuildBentoContent() {
                         <button
                             type="button"
                             onClick={() => navigate(-1)}
-                            className="absolute top-4 left-4 z-30 inline-flex items-center gap-2 bg-white/90 hover:bg-white backdrop-blur-sm border border-[#E6CCA2] text-[#6E473B] hover:text-[#C05A11] px-4 py-2 rounded-full text-sm font-bold shadow-sm transition-all cursor-pointer"
+                            className={`absolute ${transformMode ? "bottom-3 sm:bottom-auto sm:top-4 left-2 sm:left-4 px-3 sm:px-4" : "top-4 left-4 px-4"} z-30 inline-flex items-center gap-2 bg-white/90 hover:bg-white backdrop-blur-sm border border-[#E6CCA2] text-[#6E473B] hover:text-[#C05A11] py-2 rounded-full text-sm font-bold shadow-sm transition-all cursor-pointer`}
                         >
                             ← Back
                         </button>
@@ -1528,7 +1606,7 @@ function BuildBentoContent() {
                             type="button"
                             onClick={() => setAutoSpin((prev) => !prev)}
                             aria-pressed={autoSpin}
-                            className="absolute top-4 right-4 z-30 inline-flex items-center gap-2 bg-white/90 hover:bg-white backdrop-blur-sm border border-[#E6CCA2] text-[#6E473B] px-3 py-2 rounded-full text-xs font-bold shadow-sm transition-all cursor-pointer"
+                            className={`absolute ${transformMode ? "bottom-3 left-[88px] sm:bottom-auto sm:left-auto sm:top-4 sm:right-2 lg:max-[1100px]:bottom-3 lg:max-[1100px]:top-auto lg:max-[1100px]:right-auto lg:max-[1100px]:left-4" : "top-4 right-4"} z-30 inline-flex items-center gap-2 bg-white/90 hover:bg-white backdrop-blur-sm border border-[#E6CCA2] text-[#6E473B] px-3 py-2 rounded-full text-xs font-bold shadow-sm transition-all cursor-pointer`}
                         >
                             <span
                                 className={`relative inline-block w-8 h-4 shrink-0 rounded-full transition-colors ${autoSpin ? "bg-[#C05A11]" : "bg-[#D6C4AE]"
@@ -1544,7 +1622,7 @@ function BuildBentoContent() {
 
                             Auto Spin
                         </button>
-                        <div className="w-full h-full relative">
+                        <div className={`w-full h-full relative ${transformMode && selectedTierIndex >= 2 ? "bg-[#FCF8EE] pt-[60px] sm:pt-11" : ""}`}>
                             <CanvasErrorBoundary onError={() => {
                                 clearCakeAsset(cakeAsset);
                                 setIsCakeReady(true);
@@ -1616,9 +1694,10 @@ function BuildBentoContent() {
                             </CanvasErrorBoundary>
                         </div>
 
+                        {transformMode ? <TransformToolbar mode={transformMode} onChange={setTransformMode} /> :
                         <div className="cake-view-instruction absolute top-4 left-1/2 -translate-x-1/2 z-30 bg-[#FFFDF9]/90 backdrop-blur border border-[#E6CCA2] px-4 py-1.5 rounded-full text-[11px] font-medium text-[#A05A2C] shadow-sm select-none pointer-events-none tracking-wide uppercase whitespace-nowrap flex items-center gap-1.5">
                             <MousePointer className="w-3.5 h-3.5" /> Drag to rotate · Scroll to zoom
-                        </div>
+                        </div>}
                         <CakeCompass
                             cakeGroupRef={cakeGroupRef}
                             controlsRef={orbitControlsRef}

@@ -39,7 +39,9 @@ function setup(round, count) {
     const controls = { enabled: true };
     const customization = {
         form: round ? 1 : 2, decorationTransforms: {}, setActiveDecoration() {},
-        setDecorationTransform(id, value) { this.decorationTransforms[id] = value; },
+        setDecorationTransform(id, value) {
+            this.decorationTransforms[id] = { ...this.decorationTransforms[id], ...value };
+        },
     };
     const state = {
         cakeGroupRef: { current: group }, controlsRef: { current: controls }, customization, camera,
@@ -70,6 +72,49 @@ function setup(round, count) {
 }
 
 for (const round of [true, false]) {
+    test(`rotated decorations keep their size across every ${round ? "round" : "rectangular"} ledge`, () => {
+        const { add, placement } = setup(round, 4);
+        for (const id of ["ginko_leaf", "cute_flower", "giftbox-2", "hershey_kisses-1", "ribbon", "oreo", "flower1", "ball1", "flower2", "butterfly"]) {
+            const { entry, remove } = add(id, 0.18, 0.25);
+            placement.beginGizmo(id);
+            for (let i = 0; i < 3; i++) {
+                const wall = 1 + i * 0.25;
+                placement.dragGizmo(id, new Matrix4().makeRotationY(Math.PI / 2).setPosition(0, 99, wall + 0.125));
+                const { position, scale } = entry.root;
+                assert.ok(Math.abs(position.y - (3 - i + 0.002)) < 1e-6, id);
+                assert.deepEqual(scale.toArray(), [1, 1, 1], id);
+                assert.ok(position.z - 0.09 > wall, id);
+                assert.ok(position.z + 0.09 < wall + 0.25, id);
+            }
+            placement.dragGizmo(id, new Matrix4());
+            placement.end();
+            assert.equal(entry.root.scale.x, 1);
+            assert.ok(Math.abs(entry.root.position.y - 4.002) < 1e-6);
+            remove();
+        }
+    });
+
+    test(`a narrow ${round ? "round" : "rectangular"} ledge never resizes a decoration`, () => {
+        const { add, placement, customization } = setup(round, 2);
+        for (const id of ["giftbox", "ball1", "flower2", "butterfly-1", "cherry-0"]) {
+            const small = id === "flower2" || id === "butterfly-1";
+            if (small) customization.decorationTransforms[id] = { size: "small" };
+            const { entry, remove } = add(id, 0.36, 0.25);
+            const original = entry.root.scale.clone();
+            assert.equal(original.x, small ? 0.8 : 1);
+            placement.beginGizmo(id);
+            placement.dragGizmo(id, new Matrix4().makeRotationY(Math.PI / 2).setPosition(0, 0, 1.125));
+            assert.deepEqual(entry.root.scale, original, id);
+            const { y, z } = entry.root.position;
+            assert.ok(Math.abs(y - 1.002) < 1e-6, id);
+            assert.ok(z - 0.18 * original.x > 1 && z < 1.25, id);
+            assert.ok(z + 0.18 * original.x > 1.25, id);
+            placement.end();
+            assert.deepEqual(entry.root.scale, original, id);
+            remove();
+        }
+    });
+
     test(`a rose can move on every ${round ? "round" : "rectangular"} wall while toppers stay on top`, () => {
         const { add, drag } = setup(round, 4);
         const { entry: rose } = add("flower1", 0.25, 0.2);
@@ -148,7 +193,97 @@ test("gizmo movement clamps at the rim, cancels cleanly, and stays disabled in s
     assert.equal(placement.isDragging.current, false);
 });
 
-test("selection exposes combined X/Z movement and Y rotation with scaling disabled", async () => {
+test("rose and butterfly copies resize gradually around their planted base", () => {
+    for (const id of ["flower2", "butterfly"]) {
+        const { add, customization, placement } = setup(true, 2);
+        const first = add(id, 0.2, 0.2).entry;
+        const second = add(id + "-1", 0.2, 0.2).entry;
+        const start = second.root.position.clone();
+        customization.decorationTransforms[second.id].size = "small";
+        placement.updateSizes(0.016);
+        assert.ok(second.root.scale.x < 1 && second.root.scale.x > 0.8);
+        placement.updateSizes(1);
+        assert.equal(second.root.scale.x, 0.8);
+        assert.equal(first.root.scale.x, 1);
+        assert.ok(second.root.position.distanceTo(start) < 1e-6);
+        customization.decorationTransforms[second.id].size = "medium";
+        placement.updateSizes(1);
+        assert.equal(second.root.scale.x, 1);
+    }
+});
+
+test("a blocked resize keeps the saved size and stays on the same surface", () => {
+    const { add, customization, placement, state } = setup(false, 1);
+    let warnings = 0;
+    state.onResizeBlocked = () => warnings++;
+    customization.decorationTransforms.flower2 = { size: "small" };
+    const rose = add("flower2", 1.8, 0.2).entry;
+    customization.decorationTransforms.ball1 = { contact: [0.83, 1, 0] };
+    add("ball1", 0.15, 0.15);
+    customization.setDecorationTransform("flower2", { size: "medium" });
+    placement.updateSizes(1);
+    placement.updateSizes(1);
+    assert.equal(warnings, 1);
+    assert.equal(rose.root.scale.x, 0.8);
+    assert.equal(customization.decorationTransforms.flower2.size, "small");
+    assert.equal(rose.hit.point.y, 1);
+});
+
+function modelBuilder() {
+    const source = readFileSync(new URL("../src/components/cake/CakeDecorations.jsx", import.meta.url), "utf8");
+    return runInNewContext(`${source.slice(source.indexOf("function buildModel("), source.indexOf("function Decoration("))}; buildModel`, {
+        THREE, TOPPING_SIZES: {}, getTransformedToppingBox,
+    });
+}
+
+test("Gold Ball replaces the pearl texture on the clone only", () => {
+    const scene = new Group();
+    const original = new THREE.MeshStandardMaterial({ map: new THREE.Texture() });
+    scene.add(new Mesh(new BoxGeometry(), original));
+    const { object } = modelBuilder()("ball1", { scene }, 1);
+    const gold = object.children[0].material;
+    assert.equal(gold.map, null);
+    assert.equal(gold.color.getHexString(), "d4af37");
+    assert.deepEqual([gold.metalness, gold.roughness, gold.envMapIntensity], [0.9, 0.25, 0.65]);
+    assert.equal(scene.children[0].material, original);
+});
+
+test("Oreo switches between flat and upright without lifting its bottom off the frosting", () => {
+    const { group, placement } = setup(false, 2);
+    const scene = new Group();
+    scene.add(new Mesh(new BoxGeometry(0.3, 0.08, 0.3)));
+    scene.children[0].rotation.x = Math.PI / 2;
+    const model = modelBuilder()("oreo", { scene }, 2);
+    const root = new Group();
+    group.add(root);
+    root.add(model.object);
+    placement.register("oreo", root, model.bounds, false, null, model.contacts, model.upright);
+    placement.beginGizmo("oreo");
+    for (const [z, y, height] of [[0, 2, 0.08], [1.125, 1, 0.3], [0, 2, 0.08]]) {
+        placement.dragGizmo("oreo", new Matrix4().makeTranslation(0, 0, z));
+        const bounds = new Box3().setFromObject(root, true);
+        assert.ok(Math.abs(bounds.min.y - y - 0.002) < 1e-6);
+        assert.ok(Math.abs(bounds.max.y - bounds.min.y - height) < 1e-6);
+    }
+    placement.end();
+});
+
+test("gift boxes have independent body materials and retain the original ribbon", async () => {
+    const buildModel = modelBuilder();
+    const file = readFileSync(new URL("../public/models/customizer/giftbox.glb", import.meta.url));
+    const { materials } = JSON.parse(file.toString("utf8", 20, 20 + file.readUInt32LE(12)));
+    const scene = new Group();
+    for (const { name } of materials) scene.add(new Mesh(new BoxGeometry(), new THREE.MeshStandardMaterial({ name })));
+    const first = buildModel("giftbox", { scene }, 1);
+    const second = buildModel("giftbox", { scene }, 1);
+    assert.equal(first.materials.length, 1);
+    first.materials[0].color.set("#3A86FF");
+    assert.equal(first.object.children[0].material.color.getHexString(), "3a86ff");
+    assert.equal(second.object.children[0].material.color.getHexString(), "ffffff");
+    assert.equal(first.object.children[1].material, scene.children[1].material);
+});
+
+test("only the editable selection mounts a decoration transform", async () => {
     const source = readFileSync(new URL("../src/components/cake/CakeDecorations.jsx", import.meta.url), "utf8")
         .replace(/^import .+;\r?$/gm, "").replace(/^export /gm, "");
     const { code } = await transformWithOxc(source, "CakeDecorations.jsx", { jsx: { runtime: "classic" } });
@@ -157,7 +292,7 @@ test("selection exposes combined X/Z movement and Y rotation with scaling disabl
     const selected = [];
     const { Decoration } = runInNewContext(`${code}\n;({ Decoration });`, {
         React: { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }) },
-        Component: class {}, THREE, PivotControls: "PivotControls", DECORATION_OPTIONS: [],
+        Component: class {}, THREE, DecorationTransform: "DecorationTransform", DECORATION_OPTIONS: [],
         TOPPER_DECORATION_IDS: new Set(["birthday_topper1"]), TOPPING_SIZES: {},
         useCakeAsset: () => ({ scene }), useCustomization: () => ({ setActiveDecoration: (id) => selected.push(id) }),
         useMemo: (fn) => fn(), useRef: () => ({ current: null }), useLayoutEffect() {},
@@ -166,16 +301,31 @@ test("selection exposes combined X/Z movement and Y rotation with scaling disabl
     const props = { id: "birthday_topper1", asset: "birthday_topper1", selected: true,
         placement: {}, surface: { minX: -1, maxX: 1, minZ: -1, maxZ: 1, meshes: [] } };
     const tree = Decoration(props);
-    tree.props.onPointerDown({ button: 0, stopPropagation() {} });
+    const [model, gizmo] = tree.props.children;
+    model.props.onPointerDown({ button: 0, stopPropagation() {} });
     assert.deepEqual(selected, [props.id]);
-    const gizmo = tree.props.children.find((child) => child?.type === "PivotControls");
-    assert.equal(gizmo.props.enabled, true);
-    assert.equal(gizmo.props.disableScaling, true);
-    assert.equal(gizmo.props.autoTransform, false);
-    assert.deepEqual(Array.from(gizmo.props.activeAxes), [true, false, true]);
-    assert.deepEqual(Array.from(gizmo.props.anchor), [0, -1, 0]);
+    assert.equal(gizmo.type, "DecorationTransform");
+    assert.equal(gizmo.props.root, model.props.ref);
+    assert.equal(gizmo.props.id, props.id);
     for (const extra of [{ selected: false }, { readOnly: true }]) {
         const hidden = Decoration({ ...props, ...extra });
-        assert.equal(hidden.props.children.find((child) => child?.type === "PivotControls").props.enabled, false);
+        assert.equal(hidden.props.children[1], false);
+    }
+});
+
+test("TransformControls only allows horizontal movement and upright rotation", async () => {
+    const source = readFileSync(new URL("../src/components/cake/DecorationTransform.jsx", import.meta.url), "utf8")
+        .replace(/^import .+;\r?$/gm, "").replace("export default ", "");
+    const { code } = await transformWithOxc(source, "DecorationTransform.jsx", { jsx: { runtime: "classic" } });
+    for (const mode of ["translate", "rotate", "scale"]) {
+        const { props } = runInNewContext(`${code}\n;DecorationTransform({});`, {
+            React: { createElement: (type, props) => ({ type, props }) }, TransformControls: "TransformControls",
+            useThree: () => ({ gl: {} }), useRef: () => ({}), useLayoutEffect() {},
+            useCustomization: () => ({ transformMode: mode }), createPortal: child => child,
+        });
+        const rotate = mode === "rotate";
+        assert.equal(props.mode, rotate ? "rotate" : "translate");
+        assert.equal(props.size, 1.2);
+        assert.deepEqual([props.showX, props.showY, props.showZ], [!rotate, rotate, !rotate]);
     }
 });

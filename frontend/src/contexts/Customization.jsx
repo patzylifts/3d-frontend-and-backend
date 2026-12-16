@@ -131,7 +131,7 @@ const getInitialSelectedDecorations = (initialState) => {
 export const DECORATION_OPTIONS = [
     { id: "ginko_leaf", label: "Ginkgo Leaf", themeGroup: "All Themes" },
     { id: "cute_flower", label: "White Flower", themeGroup: "All Themes" },
-    { id: "giftbox", label: "Red Gift Box", themeGroup: "All Themes", max: 5 },
+    { id: "giftbox", label: "Gift Box", themeGroup: "All Themes", max: 5 },
     { id: "mini_liquor", label: "Small Bottle", themeGroup: "All Themes", max: 5 },
     { id: "hershey_kisses", label: "Chocolate Kiss", themeGroup: "All Themes", max: 12 },
     { id: "ribbon", label: "Bow Ribbon", themeGroup: "All Themes" },
@@ -143,6 +143,8 @@ export const DECORATION_OPTIONS = [
 ];
 
 export const BUTTERFLY_COLORS = { red: "#D91F36", purple: "#8B3BC6", pink: "#F361A6" };
+export const GIFT_BOX_COLORS = { Red: "#E63946", Yellow: "#F4D35E", Blue: "#3A86FF", White: "#FFFFFF", Black: "#111111" };
+export const giftBoxColor = color => Object.values(GIFT_BOX_COLORS).includes(color) ? color : GIFT_BOX_COLORS.Red;
 
 const DEFAULT_TOPPING_LAYOUT = {
     inscription: DEFAULT_CAKE_MESSAGE_LAYOUT,
@@ -393,6 +395,7 @@ export const CustomizationProvider = (props) => {
             return selected.includes(initialState?.decoration) ? initialState.decoration : selected[0] || null;
         }
     );
+    const [transformMode, setTransformMode] = useState(null);
     const [decorationTransforms, setDecorationTransforms] = useState(
         () => initialState?.topping_layout?._decorations?.transforms && typeof initialState.topping_layout._decorations.transforms === "object"
             ? initialState.topping_layout._decorations.transforms
@@ -425,7 +428,15 @@ export const CustomizationProvider = (props) => {
         });
         setActiveDecoration(null);
     };
+    const trimGiftBoxes = count => {
+        setDecorationTransforms(previous => {
+            const next = { ...previous };
+            for (let i = count; i < 5; i++) delete next[i ? `giftbox-${i}` : "giftbox"];
+            return next;
+        });
+    };
     const setSelectedDecoration = (decoration) => {
+        if (decoration === "giftbox") trimGiftBoxes(0);
         if (OCCASION_TOPPER_IDS.has(decoration) && !OCCASION_TOPPERS_BY_THEME[cakeTheme]?.has(decoration)) return;
         setSelectedDecorations((previous) => {
             const removing = previous.includes(decoration);
@@ -443,6 +454,7 @@ export const CustomizationProvider = (props) => {
         const max = DECORATION_OPTIONS.find(option => option.id === id)?.max;
         if (!max || !selectedDecorations.includes(id)) return;
         const count = Math.min(max, Math.max(1, Math.trunc(Number(value)) || 1));
+        if (id === "giftbox") trimGiftBoxes(count);
         // Keep one price key per piece. Only scene instances need unique IDs.
         setSelectedDecorations(previous => [
             ...previous.filter(key => key !== id), ...Array(count).fill(id),
@@ -495,10 +507,17 @@ export const CustomizationProvider = (props) => {
     };
     const setDecorationTransform = (decoration, transform) => {
         if (!decoration) return;
-        setDecorationTransforms((previous) => ({
-            ...previous,
-            [decoration]: transform,
-        }));
+        const asset = decoration.split("-")[0];
+        setDecorationTransforms(previous => {
+            let next = transform;
+            if (asset === "giftbox") {
+                next = { ...previous[decoration], ...transform, color: giftBoxColor(transform.color ?? previous[decoration]?.color) };
+            } else if (asset === "flower2" || asset === "butterfly") {
+                const size = transform.size ?? previous[decoration]?.size;
+                next = { ...previous[decoration], ...transform, size: size === "small" ? "small" : "medium" };
+            }
+            return { ...previous, [decoration]: next };
+        });
     };
     const setCakeForm = (nextForm) => {
         setForm(nextForm);
@@ -943,6 +962,8 @@ export const CustomizationProvider = (props) => {
                 removeDecoration,
                 activeDecoration,
                 setActiveDecoration,
+                transformMode,
+                setTransformMode,
                 decorationTransforms,
                 setDecorationTransform,
                 decorationMetals,
