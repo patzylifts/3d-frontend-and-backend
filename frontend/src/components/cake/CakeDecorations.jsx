@@ -2,7 +2,6 @@ import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef } from
 import { useThree } from "@react-three/fiber";
 import { PivotControls } from "@react-three/drei";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { toast } from "react-toastify";
 import { BUTTERFLY_COLORS, DECORATION_OPTIONS, TOPPER_DECORATION_IDS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
 import { useToppingDragStore } from "../ToppingDragControls";
@@ -18,7 +17,7 @@ const themeAssets = {
     others: ["congrats_topper"],
 };
 const secondary = new Set(DECORATION_OPTIONS.map(({ id }) => id));
-const metalColors = { gold: "#D4AF37", silver: "#C0C0C0" };
+const metalColors = { gold: "#E3A12B", silver: "#C0C0C0" };
 
 export function useDecorationPlacement(options) {
     const { camera, gl, invalidate } = useThree();
@@ -88,15 +87,20 @@ function numberCandle(nodes, value) {
 function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
     const object = asset === "candle_number" ? numberCandle(gltf.nodes, number) : gltf.scene.clone(true);
     const node = object.children[0];
-    if (asset === "chocolate") node.quaternion.copy(getChocolateQuaternion(rotation, [2.87, -0.55, -2.38]));
-    const bounds = getTransformedToppingBox(object, null);
+    if (asset === "chocolate") {
+        // The bar node contains two complete bars. Measure only the lower one on this clone.
+        if (node.children.length === 2) node.remove(node.children[1]);
+        node.quaternion.copy(getChocolateQuaternion(rotation, [2.87, -0.55, -2.38]));
+    }
+    const contacts = [];
+    const bounds = getTransformedToppingBox(object, null, contacts);
     const extent = bounds.getSize(new THREE.Vector3());
     const footprint = Math.hypot(extent.x, extent.z);
-    // Preserve authored proportions while fitting narrow upper tiers and scatter groups.
-    // Leave room for the heart's notch throughout a full turn.
-    const maxSpan = heartTopper ? 0.5 : asset === "sprinkles" ? 0.48 : asset === "nuts" ? 0.44 : 0.72;
+    // Fit five copies of each rose and butterfly while keeping each model intact.
+    const maxSpan = heartTopper ? 0.5 : ["flower1", "flower2", "butterfly"].includes(asset) ? 0.21 : 0.72;
     const scale = Math.min(asset === "butterfly" ? 0.32 : TOPPING_SIZES[size] || 1, width * maxSpan / footprint);
     const pivot = bounds.getCenter(new THREE.Vector3()).setY(bounds.min.y);
+    for (const contact of contacts) contact.sub(pivot).multiplyScalar(scale);
     object.position.copy(pivot).multiplyScalar(-scale);
     object.scale.setScalar(scale);
     bounds.translate(pivot.negate());
@@ -119,12 +123,13 @@ function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
             materials.push(mesh.material);
         }
     });
-    return { object, bounds, materials };
+    return { object, bounds, materials, contacts };
 }
 
 function Decoration({ id, asset, surface, placement, layout, quantity, number, metal, selected, readOnly }) {
     const gltf = useCakeAsset(asset);
-    const { setActiveDecoration, butterflyColor } = useCustomization();
+    const { setActiveDecoration, butterflyColors } = useCustomization();
+    const butterflyColor = butterflyColors?.[id];
     const root = useRef();
     const width = Math.min(surface.maxX - surface.minX, surface.maxZ - surface.minZ);
     const topOnly = TOPPER_DECORATION_IDS.has(id) || id === "candle";
@@ -138,7 +143,7 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
         wings.material.color.set(BUTTERFLY_COLORS[butterflyColor] || BUTTERFLY_COLORS.red);
     }, [asset, model, butterflyColor]);
     const material = useMemo(() => topOnly ? new THREE.MeshStandardMaterial({
-        metalness: 1, roughness: 0.25,
+        metalness: 0.9, roughness: 0.3, envMapIntensity: 0.48,
     }) : null, [topOnly]);
     useLayoutEffect(() => { material?.color.set(metalColors[metal] || metalColors.gold); }, [material, metal]);
     useLayoutEffect(() => {
@@ -148,7 +153,7 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
     }, [material, model]);
 
     // Removing one cherry or chocolate shifts the saved positions of later copies.
-    useLayoutEffect(() => placement.register(id, root.current, model.bounds, topOnly, layout),
+    useLayoutEffect(() => placement.register(id, root.current, model.bounds, topOnly, layout, model.contacts),
         [placement, id, model, surface, topOnly, quantity]);
     useLayoutEffect(() => {
         if (!selected || readOnly) return;
@@ -161,7 +166,6 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
                 event.stopPropagation();
                 setActiveDecoration(id);
             }}>
-            {material && <MetalLighting material={material} />}
             <PivotControls enabled={selected && !readOnly} disableScaling={true}
                 activeAxes={[true, false, true]} anchor={[0, -1, 0]}
                 autoTransform={false} fixed scale={75} depthTest={false}
@@ -189,25 +193,6 @@ function SurfaceScatter({ id, surface }) {
         };
     }, [gltf, surface, id, invalidate]);
     return <group ref={root} name={id} dispose={null} />;
-}
-
-function MetalLighting({ material }) {
-    const { scene, gl } = useThree();
-    useLayoutEffect(() => {
-        if (scene.environment) return;
-        const room = new RoomEnvironment();
-        const generator = new THREE.PMREMGenerator(gl);
-        const environment = generator.fromScene(room, 0.04, 0.1, 100, { size: 64 });
-        material.envMap = environment.texture;
-        material.needsUpdate = true;
-        room.dispose();
-        generator.dispose();
-        return () => {
-            material.envMap = null;
-            environment.dispose();
-        };
-    }, [gl, scene, material]);
-    return null;
 }
 
 export function CakeDecorations({ placement, surface, readOnly }) {

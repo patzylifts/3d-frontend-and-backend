@@ -7,6 +7,7 @@ import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { Text as ThreeText } from "three-text/mesh/react";
 import { TEXT_FONT_OPTIONS } from "../contexts/Customization";
+import SideCakeInscription from "./SideCakeInscription";
 import { normalizeCakeMessage, normalizeCakeMessageLayout, wrapCakeMessage } from "../utils/cakeMessage";
 import { clampCakeMessagePosition, curveCakeMessageGeometry, fitCakeMessageGeometry, getCakeMessageDragPosition, getCakeMessageSurface } from "../utils/cakeMessagePlacement";
 
@@ -224,4 +225,8 @@ export function CakeInscription({ selectedTierIndex, text = "", font = "classic"
     );
 }
 
-export default CakeInscription;
+function Inscription(props) {
+    return props.messageLayout?.surface === "side"
+        ? <SideCakeInscription {...props} /> : <CakeInscription {...props} />;
+}
+export default Inscription;

@@ -1,10 +1,8 @@
-import { Box3, Matrix3, Plane, Quaternion, Raycaster, Vector2, Vector3, Sphere, Triangle } from "three";
+import { Box3, Matrix3, Plane, Raycaster, Vector2, Vector3, Sphere } from "three";
 import { getCherryLedgePlanes } from "./toppingDragPlacement.js";
 
 const up = new Vector3(0, 1, 0);
 const gap = 0.002;
-const align = new Quaternion();
-const spin = new Quaternion();
 
 // Every decoration is normalized once to a bottom-center pivot in cake coordinates.
 // Only this pivot rotates. The imported node keeps the rotation baked by the artist.
@@ -51,7 +49,23 @@ export function createDecorationPlacement(current, store, invalidate) {
         return true;
     }
 
-    function topHit(requested, margin = 0) {
+    // An angled bar or paired bloom can touch the frosting far from its pivot.
+    // Seat the rigid model at the highest required contact without tilting it.
+    function contactHit(item, origin, angle, tier) {
+        const down = new Vector3(0, -1, 0);
+        if (item.cherry || !item.contacts?.length) return cast(origin, down, tier === surface);
+        const point = origin.clone().setY(-Infinity);
+        for (const contact of item.contacts) {
+            const probe = contact.clone().applyAxisAngle(up, angle).add(origin);
+            const hit = cast(probe, down, tier === surface);
+            if (!hit || hit.normalY < 0.65 || Math.abs(hit.point.y - tier.topY) > 0.08) return null;
+            point.y = Math.max(point.y, hit.point.y - contact.y);
+        }
+        return { point, normal: up };
+    }
+
+    function topHit(requested, item, angle, searching) {
+        const { margin } = item;
         const point = requested.clone().setY(surface.topY + 1);
         const down = new Vector3(0, -1, 0);
         if (!insideTop(point, margin)) {
@@ -64,9 +78,10 @@ export function createDecorationPlacement(current, store, invalidate) {
             }
             point.lerp(center, 1 - low).setY(surface.topY + 1);
         }
+        if (searching && blocked(item, point.clone().setY(surface.topY), angle)) return null;
         // The heart's cleft is inside its convex hull. Check the actual cap too.
         for (let i = 0; i < 14; i++) {
-            const hit = cast(point, down, true);
+            const hit = contactHit(item, point, angle, surface);
             if (hit && (current().customization.form !== 3 || !margin ||
                 [0, 1, 2, 3, 4, 5, 6, 7].every((step) => {
                     const angle = step * Math.PI / 4;
@@ -78,102 +93,92 @@ export function createDecorationPlacement(current, store, invalidate) {
         return null;
     }
 
-    function surfaceHit(item, point) {
+    function surfaceHit(item, point, angle, searching = false) {
         const tiers = surface.ledges?.tiers;
-        if (!item.cherry || !tiers || insideTop(point, 0)) return topHit(point, item.margin);
+        if (item.topOnly || !tiers || insideTop(point, 0)) return topHit(point, item, angle, searching);
 
-        // Along this heading, inset the outer rim and expand the tier above it
-        // by the fruit radius. Narrow ledges can fit a smaller upright cherry.
+        // Project the rotated Box3 footprint onto each rim normal. The entire
+        // footprint must fit inside the outer edge and clear the upper wall.
         const direction = point.clone().sub(center).setY(0);
         const distance = direction.length();
         direction.normalize();
-        function rim(tier, inset) {
+        const cos = Math.cos(angle), sin = Math.sin(angle);
+        function rim(tier, side, scale = 1) {
             let limit = Infinity;
             for (const { x, z, wall } of getCherryLedgePlanes(tier)) {
                 const speed = x * direction.x + z * direction.z;
-                if (speed > 0) limit = Math.min(limit, (wall - x * center.x - z * center.z - inset) / speed);
+                if (speed <= 0) continue;
+                const radius = item.cherry ? item.margin * scale :
+                    Math.abs(x * cos - z * sin) * item.halfX + Math.abs(x * sin + z * cos) * item.halfZ;
+                const edge = wall - x * center.x - z * center.z - side * (radius + gap);
+                limit = Math.min(limit, edge / speed);
             }
             return limit;
         }
         const index = tiers.findIndex((tier, i) => i > 0 && (distance <= rim(tier, 0) || i === tiers.length - 1));
         const tier = tiers[index], upper = tier.upperWall ?? tiers[index - 1];
-        let radius = item.margin;
-        const fits = r => rim(upper, -r - gap) <= rim(tier, r + gap);
-        if (!fits(radius)) {
-            let low = 0, high = radius;
+        const fits = scale => rim(upper, -1, scale) <= rim(tier, 1, scale);
+        let scale = 1;
+        if (!fits(scale)) {
+            // Only cherries resize on narrow ledges. Keep rigid pieces on the cap.
+            if (!item.cherry) return topHit(point, item, angle, searching);
+            let low = 0, high = 1;
             for (let i = 0; i < 9; i++) {
                 const mid = (low + high) / 2;
                 if (fits(mid)) low = mid;
                 else high = mid;
             }
             if (!low) return null;
-            radius = low;
+            scale = low;
         }
-        const clamped = Math.max(rim(upper, -radius - gap), Math.min(distance, rim(tier, radius + gap)));
+        const clamped = Math.max(rim(upper, -1, scale), Math.min(distance, rim(tier, 1, scale)));
         const origin = center.clone().addScaledVector(direction, clamped).setY(surface.topY + 1);
-        const hit = cast(origin, new Vector3(0, -1, 0));
-        if (!hit || hit.normal.y < 0.65 || Math.abs(hit.point.y - tier.topY) > 0.08) return null;
-        return { ...hit, normal: up, scale: radius / item.margin };
-    }
-
-    function nearestHit(point) {
-        const triangle = new Triangle();
-        const probe = new Vector3(), normal = new Vector3();
-        const inverse = group.matrixWorld.clone().invert();
-        let closest = Infinity, best = null;
-        for (const mesh of surface.meshes) {
-            const matrix = inverse.clone().multiply(mesh.matrixWorld);
-            const index = mesh.geometry.index;
-            const read = (i, v) => mesh.getVertexPosition(index ? index.getX(i) : i, v).applyMatrix4(matrix);
-            const count = index?.count ?? mesh.geometry.attributes.position.count;
-            for (let i = 0; i < count; i += 3) {
-                read(i, triangle.a);
-                read(i + 1, triangle.b);
-                read(i + 2, triangle.c);
-                triangle.closestPointToPoint(point, probe);
-                const distance = probe.distanceToSquared(point);
-                if (distance >= closest || probe.y > surface.topY + 0.01) continue;
-                triangle.getNormal(normal);
-                if (normal.y < -0.1 || normal.lengthSq() < 0.9) continue;
-                closest = distance;
-                best = { point: probe.clone(), normal: normal.clone() };
-            }
+        if (searching && blocked(item, origin.clone().setY(tier.topY), angle, scale)) return null;
+        const hit = contactHit(item, origin, angle, tier);
+        if (!hit || hit.normal.y < 0.65 || Math.abs(hit.point.y - tier.topY) > 0.08) {
+            return topHit(point, item, angle, searching);
         }
-        if (!best) return null;
-        // A cap between stacked layers (or inside the cake) is not exposed.
-        // Reproject from outside along the chosen face normal.
-        return cast(best.point.clone().addScaledVector(best.normal, 4), best.normal.clone().negate());
+        return { ...hit, normal: up, scale };
     }
 
-    function sphereCenter(item, hit, offset = gap) {
-        return hit.point.clone().addScaledVector(hit.normal, item.height * (hit.scale ?? 1) / 2 + offset);
-    }
-
-    function overlaps(item, candidate, other, scale = 1) {
+    // Test horizontal projections on both boxes' axes. A stem's height
+    // affects vertical clearance, never the spacing between adjacent flowers.
+    function overlaps(item, point, angle, other, scale = 1) {
         if (other === item || !other.hit) return false;
-        // Adjacent fruit can sit closer than the full stem height.
-        const required = item.cherry && other.cherry
-            ? item.margin * scale + other.margin * (other.hit.scale ?? 1) + gap
-            : item.radius * scale + other.sphere.radius + gap;
-        return other.sphere.center.distanceToSquared(candidate) < required * required;
+        const { point: p, scale: s = 1 } = other.hit;
+        if (point.y > p.y + other.height * s + gap || p.y > point.y + item.height * scale + gap) return false;
+        const dx = point.x - p.x, dz = point.z - p.z;
+        const reach = item.margin * scale + other.margin * s + gap;
+        if (dx * dx + dz * dz >= reach * reach) return false;
+        if (item.cherry || other.cherry || item.topOnly || other.topOnly) return true;
+        const c = Math.abs(Math.cos(angle - other.angle)), t = Math.abs(Math.sin(angle - other.angle));
+        function separated(a, b, yaw) {
+            const cos = Math.cos(yaw), sin = Math.sin(yaw);
+            return Math.abs(dx * cos - dz * sin) >= a.halfX + b.halfX * c + b.halfZ * t + gap ||
+                Math.abs(dx * sin + dz * cos) >= a.halfZ + b.halfX * t + b.halfZ * c + gap;
+        }
+        return !separated(item, other, angle) && !separated(other, item, other.angle);
+    }
+
+    function blocked(item, point, angle, scale = 1) {
+        for (const other of entries.values()) {
+            if (overlaps(item, point, angle, other, scale)) return true;
+        }
+        return false;
     }
 
     function trySeat(item, hit, angle) {
         if (!hit) return false;
         const { point, normal, scale = 1 } = hit;
-        // Keep the stem upright while the round fruit rests tangent to sloped icing.
+        if (blocked(item, point, angle, scale)) return false;
         const offset = item.cherry ? gap + item.margin * scale * (1 / hit.normalY - 1) : gap;
-        const candidate = sphereCenter(item, hit, offset);
-        for (const other of entries.values()) {
-            if (overlaps(item, candidate, other, scale)) return false;
-        }
         const { root } = item;
         if (item.cherry) root.scale.setScalar(scale);
         root.position.copy(point).addScaledVector(normal, offset);
-        root.quaternion.copy(align.setFromUnitVectors(up, normal)).multiply(spin.setFromAxisAngle(up, angle));
+        root.rotation.set(0, angle, 0);
         root.updateWorldMatrix(true, true);
-        item.sphere.center.copy(candidate);
-        item.sphere.radius = item.radius * scale;
+        item.sphere.center.copy(point);
+        item.sphere.radius = item.margin * scale;
         item.angle = angle;
         item.hit = hit;
         root.visible = true;
@@ -184,34 +189,22 @@ export function createDecorationPlacement(current, store, invalidate) {
     function place(item, hit, angle, spawning = false) {
         if (!hit) return false;
         if (trySeat(item, hit, angle)) return true;
-        const { point, normal } = hit;
-        const axis = Math.abs(normal.y) > 0.9 ? new Vector3(0, 0, 1) : up;
-        const a = item.hit ? item.hit.point.clone().sub(point).projectOnPlane(normal) : new Vector3();
-        if (a.lengthSq() < 1e-8) a.crossVectors(normal, axis);
+        const { point } = hit;
+        const a = item.hit ? item.hit.point.clone().sub(point).setY(0) : new Vector3();
+        if (a.lengthSq() < 1e-8) a.set(1, 0, 0);
         a.normalize();
-        const b = new Vector3().crossVectors(normal, a);
-        const step = Math.max(0.025, item.sphere.radius * 0.42);
-        // Search outwards from the requested contact. Project every candidate
-        // back onto the frosting, including around the curved walls.
+        const b = new Vector3().crossVectors(up, a);
+        const step = Math.max(0.025, item.margin * 0.5 + gap);
+        // Spawn, drag and restore all use the same horizontal surfaces.
         for (let ring = 1; ring <= (spawning ? 28 : 9); ring++) {
             const distance = ring * step;
             for (let i = 0; i < 12; i++) {
                 const theta = i * Math.PI / 6;
                 const target = point.clone().addScaledVector(a, Math.cos(theta) * distance)
                     .addScaledVector(b, Math.sin(theta) * distance);
-                if (item.topOnly && !insideTop(target, item.margin)) continue;
-                const hit = item.topOnly || item.cherry ? surfaceHit(item, target)
-                    : cast(target.addScaledVector(normal, 0.35), normal.clone().negate());
-                if (hit && trySeat(item, hit, angle)) return true;
-            }
-        }
-        if (!item.topOnly && !item.cherry && spawning) {
-            for (const level of surface.ledges.tiers || [surface]) {
-                for (let i = 0; i < 20; i++) {
-                    const normal = new Vector3(Math.sin(i * Math.PI / 10), 0, Math.cos(i * Math.PI / 10));
-                    const origin = center.clone().setY(level.topY - 0.22).addScaledVector(normal, 2);
-                    if (trySeat(item, cast(origin, normal.negate()), angle)) return true;
-                }
+                if ((item.topOnly || !surface.ledges.tiers) && !insideTop(target, item.margin)) continue;
+                const next = surfaceHit(item, target, angle, true);
+                if (trySeat(item, next, angle)) return true;
             }
         }
         return false;
@@ -221,8 +214,7 @@ export function createDecorationPlacement(current, store, invalidate) {
     // Commit the new positions together, or keep the original arrangement.
     function makeRoomForTopper(item, hit, angle) {
         if (!item.topOnly || !hit) return false;
-        const candidate = sphereCenter(item, hit);
-        const blockers = [...entries.values()].filter(other => overlaps(item, candidate, other));
+        const blockers = [...entries.values()].filter(other => overlaps(item, hit.point, angle, other));
         if (blockers.some(other => other.topOnly || drag?.item === other)) return false;
         const original = blockers.map(other => other.hit);
         blockers.forEach(other => { other.hit = null; });
@@ -314,7 +306,12 @@ export function createDecorationPlacement(current, store, invalidate) {
             entries.clear();
         },
         obstacles() {
-            return [...entries.values()].filter(item => item.hit).map(item => item.sphere.getBoundingBox(new Box3()));
+            return [...entries.values()].filter(item => item.hit).map(item => {
+                const box = item.sphere.getBoundingBox(new Box3());
+                box.min.y = item.root.position.y;
+                box.max.y = box.min.y + item.height * item.root.scale.y;
+                return box;
+            });
         },
         beginGizmo(id) {
             if (!begin(entries.get(id))) return false;
@@ -328,24 +325,23 @@ export function createDecorationPlacement(current, store, invalidate) {
             const point = new Vector3().setFromMatrixPosition(local);
             const angle = Math.atan2(local.elements[8], local.elements[10]);
             // Ignore scale and vertical/tilt input. The actual cake cap owns Y.
-            const hit = surfaceHit(drag.item, point);
+            const hit = surfaceHit(drag.item, point, angle);
             if (hit) place(drag.item, hit, angle);
         },
-        register(id, root, bounds, topOnly, layout) {
+        register(id, root, bounds, topOnly, layout, contacts) {
             const { customization } = current();
             const saved = customization.decorationTransforms[id];
             const preferred = saved?.contact || layout?.position || saved?.position;
             const cherry = id.startsWith("cherry-");
             const point = preferred ? new Vector3(...preferred) : layout ? pointFromBoard(layout.x, layout.y, cherry) : center.clone();
             const size = bounds.getSize(new Vector3());
-            const sphere = bounds.getBoundingSphere(new Sphere());
-            const item = { id, root, topOnly, layout, cherry, sphere, radius: sphere.radius,
-                height: size.y, margin: cherry ? Math.max(size.x, size.z) / 2 + gap : Math.hypot(size.x, size.z) / 2 };
+            const item = { id, root, topOnly, layout, contacts, cherry, sphere: new Sphere(),
+                height: size.y, halfX: size.x / 2, halfZ: size.z / 2,
+                margin: cherry ? Math.max(size.x, size.z) / 2 + gap : Math.hypot(size.x, size.z) / 2 };
             entries.set(id, item);
             root.visible = false;
-            const preserveSide = !topOnly && !cherry && saved?.contact && !saved.onTop;
-            const hit = (preserveSide && nearestHit(point)) || surfaceHit(item, point);
             const angle = saved?.spin || 0;
+            const hit = surfaceHit(item, point, angle);
             if (place(item, hit, angle, true) || makeRoomForTopper(item, hit, angle)) save(item);
             else current().onNoSpace(id);
             return () => {
@@ -370,7 +366,8 @@ export function createDecorationPlacement(current, store, invalidate) {
             const { item, angle, offset } = drag;
             const hit = pointerHit(event, item.topOnly);
             if (!hit) return;
-            place(item, item.topOnly ? topHit(hit.point.add(offset), item.margin) : item.cherry ? surfaceHit(item, hit.point) : hit, angle);
+            if (offset) hit.point.add(offset);
+            place(item, surfaceHit(item, hit.point, angle), angle);
             if (item.layout) store?.publish(item.id, coordinates(item));
         },
         pointerUp(event) {
@@ -379,7 +376,7 @@ export function createDecorationPlacement(current, store, invalidate) {
         moveMarker(id, x, y) {
             const item = entries.get(id);
             if (!item || (!drag && !begin(item)) || drag.item !== item) return false;
-            place(item, surfaceHit(item, pointFromBoard(x, y, item.cherry)), drag.angle);
+            place(item, surfaceHit(item, pointFromBoard(x, y, item.cherry), drag.angle), drag.angle);
             store?.publish(id, coordinates(item));
             return true;
         },

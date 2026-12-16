@@ -61,7 +61,7 @@ export function getToppingSurfaceHeight({ box, position, surface, parent, insert
 
 // Read vertices after the complete mesh transform. A world-axis Box3 transformed
 // back into cake coordinates would overestimate rotated cakes and negative scales.
-export function getTransformedToppingBox(object, parent) {
+export function getTransformedToppingBox(object, parent, contacts) {
     const box = new Box3();
     if (!object) return box;
     object.updateWorldMatrix(true, true);
@@ -74,11 +74,14 @@ export function getTransformedToppingBox(object, parent) {
         const positions = child.geometry?.getAttribute("position");
         if (!child.isMesh || !positions) return;
         matrix.multiplyMatrices(inverseParent, child.matrixWorld);
+        const bottom = contacts && new Vector3(0, Infinity, 0);
         for (let index = 0; index < positions.count; index += 1) {
             // getVertexPosition also respects morph targets on meshes that use them.
             child.getVertexPosition(index, vertex).applyMatrix4(matrix);
             box.expandByPoint(vertex);
+            if (bottom && vertex.y < bottom.y) bottom.copy(vertex);
         }
+        if (bottom && Number.isFinite(bottom.y)) contacts.push(bottom);
     });
     return box;
 }

@@ -136,9 +136,9 @@ export const DECORATION_OPTIONS = [
     { id: "hershey_kisses", label: "Chocolate Kiss", themeGroup: "All Themes", max: 12 },
     { id: "ribbon", label: "Bow Ribbon", themeGroup: "All Themes" },
     { id: "oreo", label: "Oreo Cookie", themeGroup: "All Themes" },
-    { id: "flower1", label: "Pink Rose", themeGroup: "All Themes" },
-    { id: "flower2", label: "Red Rose", themeGroup: "All Themes" },
-    { id: "butterfly", label: "Butterfly", themeGroup: "All Themes" },
+    { id: "flower1", label: "Pink Rose", themeGroup: "All Themes", max: 5 },
+    { id: "flower2", label: "Red Rose", themeGroup: "All Themes", max: 5 },
+    { id: "butterfly", label: "Butterfly", themeGroup: "All Themes", max: 5 },
     { id: "ball1", label: "Gold Ball", themeGroup: "All Themes" },
 ];
 
@@ -404,10 +404,16 @@ export const CustomizationProvider = (props) => {
             : {}
     );
     const [loadingDecorations, setLoadingDecorations] = useState([]);
-    const [butterflyColor, setButterflyColor] = useState(() => {
-        const color = initialState?.topping_layout?._decorations?.butterfly_color;
-        return Object.hasOwn(BUTTERFLY_COLORS, color) ? color : "red";
+    const [butterflyColors, setButterflyColors] = useState(() => {
+        const saved = initialState?.topping_layout?._decorations;
+        const colors = saved?.butterfly_colors ?? { butterfly: saved?.butterfly_color };
+        return Object.fromEntries(Object.entries(colors).filter(([, color]) => Object.hasOwn(BUTTERFLY_COLORS, color)));
     });
+    const setButterflyColor = (id, color) => {
+        if (!Object.hasOwn(BUTTERFLY_COLORS, color)) return;
+        setButterflyColors(previous => ({ ...previous, [id]: color }));
+        setActiveDecoration(id);
+    };
 
     const setCakeTheme = (theme) => {
         if (theme === cakeTheme) return;
@@ -930,7 +936,7 @@ export const CustomizationProvider = (props) => {
                 setSelectedDecoration,
                 selectedDecorations,
                 setDecorationCount,
-                butterflyColor,
+                butterflyColors,
                 setButterflyColor,
                 loadingDecorations,
                 setLoadingDecorations,
@@ -1003,7 +1009,8 @@ export const CustomizationProvider = (props) => {
                 setTextFont,
                 inscriptionColor,
                 setInscriptionColor,
-                inscriptionLayout: toppingLayout.inscription,
+                inscriptionLayout: form === 3 && toppingLayout.inscription.surface === "side"
+                    ? { ...toppingLayout.inscription, surface: "top" } : toppingLayout.inscription,
                 setInscriptionLayout,
                 textSize: toppingLayout.inscription.textSize,
                 setTextSize,

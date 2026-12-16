@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import * as THREE from "three";
 import { DEFAULT_FLAVOR, FLAVOR_VISUALS, useCustomization } from "../../contexts/Customization";
 import CakeInscription from "../CakeInscription";
@@ -54,13 +55,14 @@ function useFlavorMaps(keys) {
     return maps;
 }
 
+const frosting = { roughness: 0.8, metalness: 0, envMapIntensity: 0.35 };
+
 const getFlavorMaterialProps = (flavorName, textureByFlavor, fallbackColor) => {
     // Choco's original material tint is darker than its UI flavor swatch.
     const flavorColor = flavorName === DEFAULT_FLAVOR ? "#683434" : FLAVOR_VISUALS[flavorName]?.color;
     return {
         color: fallbackColor || flavorColor,
-        roughness: flavorName === "Vanilla Chiffon" ? 1 : 0.65,
-        metalness: 0.0,
+        ...frosting,
         ...(textureByFlavor[flavorName] || {})
     };
 };
@@ -120,7 +122,7 @@ const sceneMaterialStates = new WeakMap();
 
 function applyMaterialsToScene(scene, {
     defaultCakeColor, tierColors, form, selectedLayerFlavors, textureByFlavor,
-    tierIndex, designStyle, icingMaterial, heartIcingMaterial,
+    tierIndex, designStyle, icingMaterial, heartIcingMaterial, envMap,
 }) {
     const previous = sceneMaterialStates.get(scene);
     const updateScene = !previous || previous.form !== form || previous.designStyle !== designStyle ||
@@ -176,6 +178,7 @@ function applyMaterialsToScene(scene, {
                     forEachMaterial(previousLayer.material, (material) => material.dispose());
                 }
                 mesh.material = originalMaterials;
+                forEachMaterial(mesh.material, material => material.setValues({ ...frosting, envMap }));
             }
             cakeLayers.set(mesh, { material: mesh.material, flavorName, cakeColor: effectiveCakeColor });
             mesh.castShadow = true;
@@ -183,6 +186,7 @@ function applyMaterialsToScene(scene, {
             return;
         }
         const materialProps = getFlavorMaterialProps(flavorName, textureByFlavor, effectiveCakeColor);
+        materialProps.envMap = envMap;
         const previousLayer = cakeLayers.get(mesh);
         if (!previousLayer || previousLayer.material !== mesh.material || mesh.material === mesh.userData.originalModelMaterials) {
             if (previousLayer?.material && previousLayer.material !== mesh.userData.originalModelMaterials) {
@@ -211,6 +215,27 @@ function applyMaterialsToScene(scene, {
     sceneMaterialStates.set(scene, { form, tierIndex, designStyle, icingMaterial, cakeMeshes: sortedCakeMeshes, cakeLayers });
 }
 
+function useCakeEnvironment() {
+    const { scene: studio, gl } = useThree();
+    useLayoutEffect(() => {
+        if (studio.environment) return;
+        const room = new RoomEnvironment();
+        const generator = new THREE.PMREMGenerator(gl);
+        const environment = generator.fromScene(room, 0.08, 0.1, 100, { size: 64 });
+        room.dispose();
+        generator.dispose();
+        const intensity = studio.environmentIntensity;
+        studio.environment = environment.texture;
+        studio.environmentIntensity = 0.48;
+        return () => {
+            studio.environment = null;
+            studio.environmentIntensity = intensity;
+            environment.dispose();
+        };
+    }, [gl, studio]);
+    return studio;
+}
+
 export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin, cakeGroupRef, controlsRef, onReady, readOnlyToppings = false }) {
     const customization = useCustomization();
     const {
@@ -221,6 +246,7 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
     const selectedTierIndex = form === 3 ? 0 : requestedTierIndex;
     const tierKey = `tier${selectedTierIndex + 1}`;
     const loadedTier = useCakeAsset(form === 3 ? "heart" : tierKey);
+    const studio = useCakeEnvironment();
     const scene = useMemo(() => {
         const copy = loadedTier.scene.clone(true);
         copy.traverse((mesh) => {
@@ -253,10 +279,10 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
     ), [flavors, flavorTextureMap, textureSetsByKey]);
     const icingMaterial = useMemo(() => new THREE.MeshPhysicalMaterial({
         color: icingColor?.color || "#3B1F18",
-        roughness: 0.3,
+        roughness: 0.5,
         metalness: 0,
-        clearcoat: 0.25,
-        clearcoatRoughness: 0.4,
+        clearcoat: 0.12,
+        clearcoatRoughness: 0.45,
         side: THREE.DoubleSide,
     }), [icingColor?.color]);
     const heartIcingMaterial = useMemo(() => {
@@ -275,7 +301,7 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
     useLayoutEffect(() => {
         applyMaterialsToScene(scene, {
             form, tierIndex: selectedTierIndex, selectedLayerFlavors, tierColors, defaultCakeColor,
-            textureByFlavor, designStyle, icingMaterial, heartIcingMaterial,
+            textureByFlavor, designStyle, icingMaterial, heartIcingMaterial, envMap: studio.environment,
         });
         toppingDrag.reconcile(true);
         const next = toppingDrag.surface;
@@ -284,7 +310,7 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
         setSurface(next);
         onReady?.(true);
     }, [scene, form, selectedTierIndex, selectedSize, selectedLayerFlavors, tierColors, defaultCakeColor,
-        textureByFlavor, designStyle, icingMaterial, heartIcingMaterial, toppingDrag, placement, onReady]);
+        textureByFlavor, designStyle, icingMaterial, heartIcingMaterial, toppingDrag, placement, onReady, studio]);
 
     const activeTierBounds = useMemo(() => surface && new THREE.Box3(
         new THREE.Vector3(surface.minX, surface.topY, surface.minZ),

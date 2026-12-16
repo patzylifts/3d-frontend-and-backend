@@ -181,39 +181,25 @@ class CanvasErrorBoundary extends Component {
 export function RealisticLighting() {
     return (
         <>
-            <ambientLight intensity={0.9} color="#fff8f2" />
-            <hemisphereLight intensity={0.7} skyColor="#fffbf0" groundColor="#c8956c" />
+            <hemisphereLight intensity={0.85} color="#fffaf2" groundColor="#c8956c" />
             <directionalLight
-                position={[4, 9, 6]}
-                intensity={3.5}
+                position={[4, 7, 5]}
+                intensity={2.1}
                 color="#fff5e8"
                 castShadow
                 shadow-mapSize-width={2048}
                 shadow-mapSize-height={2048}
-                shadow-bias={-0.0008}
+                shadow-bias={-0.00015}
+                shadow-normalBias={0.003}
+                shadow-radius={3}
                 shadow-camera-near={0.5}
                 shadow-camera-far={30}
-                shadow-camera-left={-6}
-                shadow-camera-right={6}
-                shadow-camera-top={6}
-                shadow-camera-bottom={-6}
+                shadow-camera-left={-3}
+                shadow-camera-right={3}
+                shadow-camera-top={3}
+                shadow-camera-bottom={-3}
             />
-            <directionalLight position={[-5, 6, -3]} intensity={1.6} color="#ffeedd" />
-            <directionalLight position={[0, 4, -7]} intensity={1.2} color="#e8f0ff" />
-            <spotLight
-                position={[0.5, 9, 1.5]}
-                intensity={5.0}
-                angle={Math.PI / 7}
-                penumbra={0.55}
-                color="#fff9f0"
-                castShadow
-                shadow-mapSize-width={1024}
-                shadow-mapSize-height={1024}
-                shadow-bias={-0.001}
-                target-position={[0, 1, 0]}
-            />
-            <pointLight position={[1, 3, 5]} intensity={1.4} color="#fff8f0" distance={12} decay={2} />
-            <pointLight position={[-3, 4, 3]} intensity={0.9} color="#ffe8cc" distance={10} decay={2} />
+            <directionalLight position={[-5, 3, 2]} intensity={0.85} color="#e8f0ff" />
         </>
     );
 }
@@ -484,7 +470,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         cakeTheme, setCakeTheme,
         selectedDecoration, setSelectedDecoration,
         selectedDecorations, setDecorationCount,
-        butterflyColor, setButterflyColor,
+        butterflyColors, setButterflyColor,
         loadingDecorations,
         activeDecoration, setActiveDecoration,
         decorationMetals, setDecorationMetal,
@@ -974,9 +960,38 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         className="w-full px-4 py-2.5 text-sm rounded-xl bg-white border border-[#E6CCA2] text-[#6E473B] placeholder-[#CBB294] focus:outline-none focus:border-[#C05A11] focus:ring-1 focus:ring-[#C05A11]/30 transition-all"
                         value={inscriptionText}
                         maxLength={MAX_CAKE_MESSAGE_LENGTH}
-                        placeholder="Add text on top"
+                        placeholder="Add cake message"
                         onChange={(event) => setInscriptionText(event.target.value.slice(0, MAX_CAKE_MESSAGE_LENGTH))}
                     />
+                    {form !== 3 && <label className="flex flex-col gap-2 text-xs font-medium text-[#6E473B]">
+                        Placement
+                        <select aria-label="Message placement" value={inscriptionLayout.surface || "top"}
+                            onChange={event => setInscriptionLayout({ surface: event.target.value })}
+                            className="w-full rounded-xl border border-[#E6CCA2] bg-white px-4 py-2.5 text-sm">
+                            <option value="top">Top surface</option>
+                            <option value="side">Side wall</option>
+                        </select>
+                    </label>}
+                    {inscriptionLayout.surface === "side" && <>
+                        <label className="flex flex-col gap-2 text-xs font-medium text-[#6E473B]">
+                            Text tier
+                            <select aria-label="Text tier" value={Math.min(inscriptionLayout.tier, selectedTierIndex)}
+                                onChange={event => setInscriptionLayout({ tier: Number(event.target.value), sideY: null })}
+                                className="w-full rounded-xl border border-[#E6CCA2] bg-white px-4 py-2.5 text-sm">
+                                {Array.from({ length: selectedTierIndex + 1 }, (_, tier) =>
+                                    <option key={tier} value={tier}>Tier {tier + 1}{tier === 0 ? " (bottom)" : tier === selectedTierIndex ? " (top)" : ""}</option>)}
+                            </select>
+                        </label>
+                        {form !== 1 && <label className="flex flex-col gap-2 text-xs font-medium text-[#6E473B]">
+                            Wall face
+                            <select aria-label="Wall face" value={inscriptionLayout.face}
+                                onChange={event => setInscriptionLayout({ face: event.target.value, sideX: 0 })}
+                                className="w-full rounded-xl border border-[#E6CCA2] bg-white px-4 py-2.5 text-sm">
+                                {["front", "back", "left", "right"].map(face =>
+                                    <option key={face} value={face}>{face[0].toUpperCase() + face.slice(1)}</option>)}
+                            </select>
+                        </label>}
+                    </>}
                     <div className="relative w-full">
                         <select
                             className="w-full px-4 py-2.5 text-sm rounded-xl bg-white border border-[#E6CCA2] text-[#6E473B] appearance-none focus:outline-none focus:border-[#C05A11] focus:ring-1 focus:ring-[#C05A11]/30 cursor-pointer"
@@ -1013,14 +1028,14 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                             onChange={(event) => setTextSize(Number(event.target.value))}
                             className="w-full accent-[#C05A11] cursor-pointer" />
                     </label>
-                    <label className="flex flex-col gap-2 text-xs font-medium text-[#6E473B]" htmlFor="cake-message-curve">
+                    {inscriptionLayout.surface !== "side" && <label className="flex flex-col gap-2 text-xs font-medium text-[#6E473B]" htmlFor="cake-message-curve">
                         <span className="flex justify-between">Curve Text <span>{inscriptionLayout.curve === 0 ? "Straight" : `${inscriptionLayout.curve}%`}</span></span>
                         <input id="cake-message-curve" type="range" min="-100" max="100" step="1" value={inscriptionLayout.curve}
                             onChange={(event) => setInscriptionLayout({ curve: Number(event.target.value) })}
                             className="w-full accent-[#C05A11] cursor-pointer" />
-                    </label>
+                    </label>}
                     <p className="flex items-center gap-1.5 text-xs text-[#6E473B]">
-                        <HandGrab className="h-4 w-4" aria-hidden="true" /> Double tap the message on the cake to position it.
+                        <HandGrab className="h-4 w-4" aria-hidden="true" /> Drag the message on the cake to position it.
                     </p>
                 </div>
             </ConfiguratorSection>
@@ -1094,22 +1109,26 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         />
                     </label>
                 ))}
-                {selectedDecorations.includes("butterfly") && (
-                    <fieldset className="mb-3 text-xs font-semibold text-[#6E473B]">
-                        <legend className="mb-2">Butterfly color</legend>
-                        <div className="flex flex-wrap gap-2">
-                            {Object.entries(BUTTERFLY_COLORS).map(([name, color]) => (
-                                <label key={name} className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 capitalize focus-within:ring-2 focus-within:ring-[#C05A11] ${butterflyColor === name
-                                    ? "border-[#C05A11] bg-[#C05A11]/10 text-[#A84E0E]" : "border-[#E6CCA2] bg-white"}`}>
-                                    <input type="radio" name="butterfly_color" value={name} className="sr-only"
-                                        checked={butterflyColor === name} onChange={() => setButterflyColor(name)} />
-                                    <span aria-hidden="true" className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} />
-                                    {name}
-                                </label>
-                            ))}
-                        </div>
-                    </fieldset>
-                )}
+                {selectedDecorations.filter(id => id === "butterfly").map((asset, index) => {
+                    const id = index ? `${asset}-${index}` : asset;
+                    const butterflyColor = butterflyColors[id] || "red";
+                    return (
+                        <fieldset key={id} className="mb-3 text-xs font-semibold text-[#6E473B]">
+                            <legend className="mb-2">Butterfly {index + 1} color{activeDecoration === id && " · Selected"}</legend>
+                            <div className="flex flex-wrap gap-2">
+                                {Object.entries(BUTTERFLY_COLORS).map(([name, color]) => (
+                                    <label key={name} className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 capitalize focus-within:ring-2 focus-within:ring-[#C05A11] ${butterflyColor === name
+                                        ? "border-[#C05A11] bg-[#C05A11]/10 text-[#A84E0E]" : "border-[#E6CCA2] bg-white"}`}>
+                                        <input type="radio" name={`butterfly_color-${index}`} value={name} className="sr-only"
+                                            checked={butterflyColor === name} onChange={() => setButterflyColor(id, name)} />
+                                        <span aria-hidden="true" className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} />
+                                        {name}
+                                    </label>
+                                ))}
+                            </div>
+                        </fieldset>
+                    );
+                })}
                 {TOPPER_DECORATION_IDS.has(activeDecoration) && (
                     <div className="mt-2 flex items-center justify-between gap-3 border-t border-[#E6CCA2]/70 pt-2">
                         <span className="text-[11px] font-semibold text-[#6E473B]">Topper color</span>
@@ -1536,7 +1555,7 @@ function BuildBentoContent() {
                                     shadows={{ type: THREE.PCFShadowMap }}
                                     gl={{
                                         toneMapping: THREE.ACESFilmicToneMapping,
-                                        toneMappingExposure: 1.15,
+                                        toneMappingExposure: 0.98,
                                         outputColorSpace: THREE.SRGBColorSpace,
                                     }}
                                     onPointerMissed={() => setActiveDecoration(null)}

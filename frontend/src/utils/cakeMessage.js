@@ -6,7 +6,15 @@ export function normalizeCakeMessageLayout(layout = {}) {
         const value = Number(layout?.[key]);
         return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : DEFAULT_CAKE_MESSAGE_LAYOUT[key];
     };
-    return { x: limit("x", 0, 100), y: limit("y", 0, 100), width: limit("width", 30, 100), curve: limit("curve", -100, 100), textSize: limit("textSize", 50, 200) };
+    const side = layout?.surface === "side" || layout?.surface === "top" ? {
+        surface: layout.surface,
+        tier: Math.max(0, Math.min(3, Math.trunc(Number(layout.tier) || 0))),
+        face: ["front", "back", "left", "right"].includes(layout.face) ? layout.face : "front",
+        angle: Number.isFinite(Number(layout.angle)) ? Number(layout.angle) : 0,
+        sideX: Math.max(-1, Math.min(1, Number(layout.sideX) || 0)),
+        sideY: layout.sideY != null && Number.isFinite(Number(layout.sideY)) ? Number(layout.sideY) : null,
+    } : {};
+    return { x: limit("x", 0, 100), y: limit("y", 0, 100), width: limit("width", 30, 100), curve: limit("curve", -100, 100), textSize: limit("textSize", 50, 200), ...side };
 }
 
 export function normalizeCakeMessage(text) {
