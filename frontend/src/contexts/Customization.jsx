@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { DEFAULT_CAKE_MESSAGE_LAYOUT, normalizeCakeMessage, normalizeCakeMessageLayout } from "../utils/cakeMessage";
 import { DEFAULT_CHOCOLATE_LAYOUT, hydrateChocolateLayouts, resizeChocolateLayouts } from "../utils/chocolateQuantity";
 import { updateChocolateRotation } from "../utils/chocolateRotation";
+import { CAKE_TEXTURES } from "../components/cake/cakeTextures";
 
 const cakeColors = [
     { color: "#683434", name: "brown" },
@@ -29,25 +30,29 @@ const icingColors = [
     { color: "#F3C96B", name: "caramel" },
 ];
 
-export const DEFAULT_FLAVOR = "Choco Moist";
-const flavors = [DEFAULT_FLAVOR, "Vanilla Chiffon", "Ube Chiffon"];
+export const FLAVOR_OPTIONS = [
+  { id: "chocolateMoistMousseStrawberry", label: "Chocolate Moist with Mousse Filling and Strawberry" },
+  { id: "vanillaCustard", label: "Vanilla with Custard Filling" },
+  { id: "vanillaStrawberry", label: "Vanilla with Strawberry Filling" },
+  { id: "mochaMousse", label: "Mocha with Mousse Filling" },
+  { id: "ubeCustard", label: "Ube with Custard Filling" },
+];
+export const DEFAULT_FLAVOR = FLAVOR_OPTIONS[0].id;
+const flavors = FLAVOR_OPTIONS.map(option => option.id);
+
+// The pricing endpoint accepts the original three base flavor keys.
+const baseFlavor = {
+    chocolateMoistMousseStrawberry: "Choco Moist",
+    vanillaCustard: "Vanilla Chiffon",
+    vanillaStrawberry: "Vanilla Chiffon",
+    mochaMousse: "Choco Moist",
+    ubeCustard: "Ube Chiffon",
+};
 
 export const defaultCakeColor = {
     "Choco Moist": "#683434",
     "Vanilla Chiffon": "#f3e5ab",
     "Ube Chiffon": "#a56bff",
-};
-
-const flavorTextureMap = {
-    "Choco Moist": "choco",
-    "Vanilla Chiffon": "vanilla",
-    "Ube Chiffon": "ube",
-};
-
-export const FLAVOR_VISUALS = {
-    "Choco Moist": { color: "#8B4513", label: "Chocolate" },
-    "Vanilla Chiffon": { color: "#F3E5AB", label: "Vanilla" },
-    "Ube Chiffon": { color: "#A56BFF", label: "Ube" },
 };
 
 export const TEXT_FONT_OPTIONS = [
@@ -186,26 +191,11 @@ export const TIER_FLAVOR_LABELS = {
     4: ["Bottom Tier", "Second Tier", "Third Tier", "Top Tier"],
 };
 
-const hydrateTierFlavors = (initialState) => {
-    const savedTierIndex = Math.max(0, CAKE_SIZES.findIndex((item) => item.tier === initialState?.tier));
-    const savedLayers = TIER_FLAVOR_LABELS[savedTierIndex + 1].map((label, layerIndex) => (
-        initialState?.tier_flavors?.[label]
-            || (layerIndex === 0 ? initialState?.flavor : null)
-            || DEFAULT_FLAVOR
-    ));
-    return Object.fromEntries(CAKE_SIZES.map(({ tierKey }, index) => [
-        tierKey,
-        Array.from({ length: index + 1 }, (_, layerIndex) => savedLayers[layerIndex] || DEFAULT_FLAVOR),
-    ]));
-};
-
-const hydrateTierFlavorOverrides = (initialState) => {
-    const savedOverrides = initialState?.topping_layout?._design?.tier_flavor_overrides || [];
-    return Object.fromEntries(CAKE_SIZES.map(({ tierKey }, index) => [
-        tierKey,
-        Array.from({ length: index + 1 }, (_, layerIndex) => savedOverrides[layerIndex] === true),
-    ]));
-};
+const hydrateTierFlavors = (initialState, count) => TIER_FLAVOR_LABELS[count].map((label, index) => {
+    const saved = initialState?.tier_flavors?.[label] ?? (index === 0 ? initialState?.flavor : null);
+    return FLAVOR_OPTIONS.find(option => option.label === saved || option.id === saved)?.id
+        ?? flavors.find(id => baseFlavor[id] === saved) ?? DEFAULT_FLAVOR;
+});
 
 const fixedCherryLayout = (layout = {}) => {
     const fixed = { ...DEFAULT_TOPPING_LAYOUT.cherry, ...layout };
@@ -323,40 +313,35 @@ export const CustomizationProvider = (props) => {
     const [tierColors, setTierColors] = useState(
         () => {
             const savedColors = initialState?.topping_layout?._tierColors;
-            return hydrateTierFlavors(initialState).tier4.map((layerFlavor, index) => ({
-                cakeColorOverride: layerFlavor === "Ube Chiffon" ? null : savedColors
+            return CAKE_SIZES.map((_, index) => ({
+                cakeColorOverride: savedColors
                     ? savedColors.tiers?.[index]?.cakeColorOverride ?? null
                     : initialState?.cake_color ? cakeColor.color : null,
-                cakeColorFollowsGlobal: layerFlavor !== "Ube Chiffon" && savedColors?.tiers?.[index]?.cakeColorFollowsGlobal === true,
+                cakeColorFollowsGlobal: savedColors?.tiers?.[index]?.cakeColorFollowsGlobal === true,
             }));
         }
     );
     const [customizeCakeColorPerTier, setCustomizeCakeColorPerTierState] = useState(
         () => initialState?.topping_layout?._tierColors?.customizeCakeColorPerTier === true
     );
-    // Null uses the flavor default; an explicit global choice colors eligible tiers.
     const setGlobalCakeColor = (color) => {
-        if (!selectedTierFlavors.some((layerFlavor) => layerFlavor === DEFAULT_FLAVOR || layerFlavor === "Vanilla Chiffon")) return;
         const nextColor = typeof color === "function" ? color(cakeColor) : color;
         setCakeColor(nextColor);
-        setTierColors((previous) => previous.map((tier, index) => {
-            if (tierFlavors.tier4[index] === "Ube Chiffon") return { ...tier, cakeColorOverride: null, cakeColorFollowsGlobal: false };
+        setTierColors((previous) => previous.map((tier) => {
             if (customizeCakeColorPerTier && tier.cakeColorOverride !== null && !tier.cakeColorFollowsGlobal) return tier;
             return { ...tier, cakeColorOverride: nextColor.color, cakeColorFollowsGlobal: true };
         }));
     };
     const setCustomizeCakeColorPerTier = (enabled) => {
         setCustomizeCakeColorPerTierState(enabled);
-        setTierColors((previous) => previous.map((tier, index) => ({
+        setTierColors((previous) => previous.map((tier) => ({
             ...tier,
-            cakeColorOverride: enabled && tierFlavors.tier4[index] !== "Ube Chiffon"
-                ? tier.cakeColorOverride ?? defaultCakeColor[tierFlavors.tier4[index]] : null,
+            cakeColorOverride: enabled ? tier.cakeColorOverride ?? cakeColor.color : null,
             cakeColorFollowsGlobal: false,
         })));
     };
     const setTierCakeColorOverride = (layerIndex, color) => {
         if (!Number.isInteger(layerIndex) || layerIndex < 0 || layerIndex > selectedTierIndex) return;
-        if (selectedTierFlavors[layerIndex] === "Ube Chiffon") return;
         setTierColors((previous) => previous.map((tier, index) => (
             index === layerIndex ? { ...tier, cakeColorOverride: color, cakeColorFollowsGlobal: false } : tier
         )));
@@ -521,7 +506,10 @@ export const CustomizationProvider = (props) => {
     };
     const setCakeForm = (nextForm) => {
         setForm(nextForm);
-        if (nextForm === 3) setSelectedTierIndex(0);
+        if (nextForm === 3) {
+            setSelectedTierIndex(0);
+            resizeFlavors(1);
+        }
         if (nextForm === 3 && (form !== 3 || designStyle === "drip")) setDesignStyleState("simple");
         if (nextForm !== 3 && designStyle === "coquette") setDesignStyleState("simple");
         if (nextForm === 3) {
@@ -542,10 +530,15 @@ export const CustomizationProvider = (props) => {
         () => hydrateToppingLayout(initialState)
     );
     // LANDMARK: init tier flavors from admin payload
-    const [tierFlavors, setTierFlavors] = useState(() => hydrateTierFlavors(initialState));
-    const [tierFlavorOverrides, setTierFlavorOverrides] = useState(() => hydrateTierFlavorOverrides(initialState));
-
-    const [tierFlavorLabels] = useState(["Bottom Tier", "Middle Tier", "Top Tier", "Peak Tier"]);
+    const [selectedTierFlavors, setTierFlavors] = useState(() => hydrateTierFlavors(initialState, selectedTierIndex + 1));
+    const [cakeTexture, setCakeTexture] = useState(() => {
+        const saved = initialState?.topping_layout?._design?.texture;
+        const selectedTexture = Object.hasOwn(CAKE_TEXTURES, saved) ? saved : null;
+        return { selectedTexture, applied: null, maps: null, loading: selectedTexture !== null };
+    });
+    const resizeFlavors = (count) => setTierFlavors(previous =>
+        Array.from({ length: count }, (_, i) => previous[i] ?? DEFAULT_FLAVOR)
+    );
     // LANDMARK: inscription + font hydrate fix
     const [inscriptionText, setInscriptionText] = useState(
         () => normalizeCakeMessage(initialState?.inscription_text)
@@ -574,27 +567,9 @@ export const CustomizationProvider = (props) => {
     };
 
     const tier = CAKE_SIZES[selectedTierIndex] ?? CAKE_SIZES[0];
-    const flavor = tierFlavors.tier1[0];
-    const setFlavor = (newFlavor) => {
-        const shouldCascade = selectedTierIndex === 0;
-        setTierFlavors((prev) => {
-            const nextFlavor = typeof newFlavor === "function" ? newFlavor(prev.tier1[0]) : newFlavor;
-            return Object.fromEntries(Object.entries(prev).map(([key, layers]) => [
-                key, layers.map((value, index) => shouldCascade || index === 0 ? nextFlavor : value),
-            ]));
-        });
-        setTierFlavorOverrides((prev) => Object.fromEntries(Object.entries(prev).map(([key, layers]) => [
-            key, layers.map((value, index) => shouldCascade || index === 0 ? false : value),
-        ])));
-        const colorFlavor = typeof newFlavor === "function" ? newFlavor(flavor) : newFlavor;
-        setTierColors((previous) => previous.map((tier, index) => (
-            (shouldCascade || index === 0) && (colorFlavor === "Ube Chiffon" || tierFlavors.tier4[index] === "Ube Chiffon")
-                ? { ...tier, cakeColorOverride: null, cakeColorFollowsGlobal: false } : tier
-        )));
-    };
-    const selectedTierFlavors = tierFlavors[tier.tierKey];
-    const selectedTierFlavorOverrides = tierFlavorOverrides[tier.tierKey];
-    const pricingFlavor = selectedTierFlavors[0] ?? flavor;
+    const flavor = selectedTierFlavors[0];
+    const pricingFlavor = baseFlavor[flavor];
+    const tierFlavorLabels = selectedTierFlavors.map(id => FLAVOR_OPTIONS.find(option => option.id === id).label);
 
     const setToppingPosition = (key, x, y, position, relativePlacement) => {
         const coordinates = position ? { position: [...position] } : {};
@@ -689,35 +664,10 @@ export const CustomizationProvider = (props) => {
     };
 
     const setTierLayerFlavor = (layerIdx, newFlavor) => {
-        if (!Number.isInteger(layerIdx) || layerIdx < 0 || layerIdx > selectedTierIndex) return;
-        if (selectedTierIndex === 0) {
-            setFlavor(newFlavor);
-            return;
-        }
-        setTierFlavors((prev) => Object.fromEntries(Object.entries(prev).map(([key, layers]) => [
-            key, layers.map((value, index) => index === layerIdx ? newFlavor : value),
-        ])));
-        setTierFlavorOverrides((prev) => Object.fromEntries(Object.entries(prev).map(([key, layers]) => [
-            key, layers.map((value, index) => index === layerIdx ? true : value),
-        ])));
-        if (newFlavor === "Ube Chiffon" || selectedTierFlavors[layerIdx] === "Ube Chiffon") {
-            setTierColors((previous) => previous.map((tier, index) => (
-                index === layerIdx ? { ...tier, cakeColorOverride: null, cakeColorFollowsGlobal: false } : tier
-            )));
-        }
+        if (!flavors.includes(newFlavor)) return;
+        setTierFlavors(previous => previous.map((value, i) => i === layerIdx ? newFlavor : value));
     };
-    const resetTierFlavorOverrides = () => {
-        setTierFlavors((prev) => Object.fromEntries(Object.entries(prev).map(([key, layers]) => [
-            key, layers.map((value, index) => index <= selectedTierIndex ? DEFAULT_FLAVOR : value),
-        ])));
-        setTierFlavorOverrides((prev) => Object.fromEntries(Object.entries(prev).map(([key, layers]) => [
-            key, layers.map((value, index) => index <= selectedTierIndex ? false : value),
-        ])));
-        setTierColors((previous) => previous.map((tier, index) => (
-            index <= selectedTierIndex && selectedTierFlavors[index] === "Ube Chiffon"
-                ? { ...tier, cakeColorOverride: null, cakeColorFollowsGlobal: false } : tier
-        )));
-    };
+    const resetTierFlavorOverrides = () => setTierFlavors(previous => previous.map(() => DEFAULT_FLAVOR));
 
     const setCandleNumber = (value) => {
         setCandleNumberState(normalizeCandleNumber(value));
@@ -867,6 +817,7 @@ export const CustomizationProvider = (props) => {
     const handleTierChange = (idx) => {
         if (form === 3) return;
         setSelectedTierIndex(idx);
+        resizeFlavors(idx + 1);
         setSelectedSize(CAKE_SIZES[idx].sizes[0]);
     };
 
@@ -874,7 +825,6 @@ export const CustomizationProvider = (props) => {
         const randomForm = [1, 2, 3][Math.floor(Math.random() * 3)];
         const randomTierIdx = Math.floor(Math.random() * CAKE_SIZES.length);
         const randomCakeColor = cakeColors[Math.floor(Math.random() * cakeColors.length)];
-        const randomFlavor = flavors[Math.floor(Math.random() * flavors.length)];
         const decorationOptions = ["candle", "chocolate", "balls", "nuts", "cherry", "sprinkles"];
         const randomDecoration = decorationOptions[Math.floor(Math.random() * decorationOptions.length)];
 
@@ -885,13 +835,12 @@ export const CustomizationProvider = (props) => {
         setIcingColor(icingColors[Math.floor(Math.random() * icingColors.length)]);
         setCandleNumber(Math.floor(Math.random() * 100) + 1);
         setCandleMode(Math.random() < 0.5 ? "gold" : "number");
-        const randomLayers = [randomFlavor, ...Array.from({ length: 3 }, () => flavors[Math.floor(Math.random() * flavors.length)])];
-        setTierFlavors(Object.fromEntries(CAKE_SIZES.map(({ tierKey }, index) => [tierKey, randomLayers.slice(0, index + 1)])));
-        setTierFlavorOverrides(hydrateTierFlavorOverrides());
-        setTierColors((previous) => previous.map((tier, index) => ({
+        setTierFlavors(Array.from({ length: randomForm === 3 ? 1 : randomTierIdx + 1 },
+            () => flavors[Math.floor(Math.random() * flavors.length)]));
+        setTierColors((previous) => previous.map((tier) => ({
             ...tier,
-            cakeColorOverride: randomLayers[index] === "Ube Chiffon" ? null : randomCakeColor.color,
-            cakeColorFollowsGlobal: randomLayers[index] !== "Ube Chiffon",
+            cakeColorOverride: randomCakeColor.color,
+            cakeColorFollowsGlobal: true,
         })));
 
         setCandle(false);
@@ -970,13 +919,13 @@ export const CustomizationProvider = (props) => {
                 setDecorationMetal,
                 flavors,
                 flavor,
-                setFlavor,
-                flavorTextureMap,
-                FLAVOR_VISUALS,
+                setFlavor: value => setTierLayerFlavor(0, value),
+                pricingFlavor,
+                cakeTexture,
+                setCakeTexture,
                 TEXT_FONT_OPTIONS,
                 INSCRIPTION_COLOR_OPTIONS,
                 selectedTierFlavors,
-                selectedTierFlavorOverrides,
                 resetTierFlavorOverrides,
                 candle,
                 setCandle,
@@ -1020,8 +969,6 @@ export const CustomizationProvider = (props) => {
                 setToppingPosition,
                 rejectToppingAdditions,
                 setToppingSize,
-                tierFlavors,
-                tierFlavorOverrides,
                 setTierLayerFlavor,
                 tierFlavorLabels,
                 inscriptionText,

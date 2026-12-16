@@ -5,11 +5,12 @@ import { OrbitControls, ContactShadows } from "@react-three/drei";
 import { DndContext, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import { useLocation, useNavigate } from "react-router-dom";
 import * as THREE from "three";
-import { BUTTERFLY_COLORS, CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, DEFAULT_FLAVOR, FLAVOR_VISUALS, GIFT_BOX_COLORS, giftBoxColor, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
+import { BUTTERFLY_COLORS, CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, FLAVOR_OPTIONS, GIFT_BOX_COLORS, giftBoxColor, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
 import { PiButterfly } from "react-icons/pi";
 import { useCart } from "../context/CartContext";
 import CakeModel, { TierLoadingFallback } from "../components/cake/CakeModel";
 import { clearCakeAsset, preloadCakeAsset } from "../components/cake/cakeAssets";
+import { CAKE_TEXTURES, loadCakeMap } from "../components/cake/cakeTextures";
 import { TIER_TOP_RADIUS } from "../components/cake/tierConfig";
 import CakeCompass from "../components/CakeCompass";
 import CakePreviewCapture from "../components/CakePreviewCapture";
@@ -45,17 +46,32 @@ import {
     Ribbon,
     PartyPopper,
     Crown,
+    ChevronDown,
     LoaderCircle,
 } from "lucide-react";
 import './BuildBentoPage.css';
 
 export { CakeModel };
 
-const FLAVOR_LABELS = {
-    "Choco Moist": "Chocolate",
-    "Vanilla Chiffon": "Vanilla",
-    "Ube Chiffon": "Ube",
+// Show a local swatch until the customer requests this finish.
+const textureSwatches = {
+    buttercream: "repeating-linear-gradient(172deg, #fff3d5, #f4d6a6 11px, #dbac77 14px, #fff7e0 17px)",
+    drip: "radial-gradient(ellipse at 35% 0%, #c98f70, #75412d 50%, #482419)",
+    fondant: "linear-gradient(145deg, #ffe9e5, #edb6af)",
 };
+
+function TexturePreview({ id, url }) {
+    const preview = useRef(null);
+    useEffect(() => {
+        if (!url) return;
+        loadCakeMap(url, "preview").then(texture => {
+            // Reuse the decoded image instead of requesting its URL again.
+            preview.current?.replaceChildren(texture.image);
+        }).catch(error => console.warn("Cake texture preview unavailable", error));
+    }, [url]);
+    return <span ref={preview} aria-hidden="true" style={{ background: textureSwatches[id] }}
+        className="h-20 w-full [&>img]:size-full [&>img]:object-cover" />;
+}
 
 const clampToppingToBoard = (x, y, form, markerDiameter, width, height) => {
     // Failsafe para sa tamang numbers
@@ -465,7 +481,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
     const customization = useCustomization();
     const {
         cakeColors, cakeColor, setCakeColor,
-        defaultCakeColor,
+        cakeTexture, setCakeTexture,
         tierColors, customizeCakeColorPerTier, setCustomizeCakeColorPerTier,
         setTierCakeColorOverride, resetTierCakeColors,
         icingColors, icingColor, setIcingColor,
@@ -479,7 +495,6 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         activeDecoration, setActiveDecoration,
         decorationMetals, setDecorationMetal,
         form, setForm,
-        flavors, flavor, setFlavor,
         candle, setCandle,
         candleMode, setCandleMode,
         candleMetal, setCandleColor,
@@ -527,7 +542,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
     useEffect(() => {
         if (openTierColorPicker === null) return;
         if (!customizeCakeColorPerTier || openSection !== "cakeColor" ||
-            !selectedTierFlavors[openTierColorPicker] || selectedTierFlavors[openTierColorPicker] === "Ube Chiffon") {
+            openTierColorPicker > selectedTierIndex) {
             setOpenTierColorPicker(null);
             return;
         }
@@ -546,8 +561,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
             document.removeEventListener("pointerdown", closeOnOutsideClick);
             document.removeEventListener("keydown", closeOnEscape);
         };
-    }, [openTierColorPicker, customizeCakeColorPerTier, openSection, selectedTierFlavors]);
-    const isCakeColorAvailable = selectedTierFlavors.some((layerFlavor) => layerFlavor === DEFAULT_FLAVOR || layerFlavor === "Vanilla Chiffon");
+    }, [openTierColorPicker, customizeCakeColorPerTier, openSection, selectedTierIndex]);
 
     const toggleSection = (section) => {
         setOpenSection((current) =>
@@ -674,14 +688,14 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
             </ConfiguratorSection>
 
             {/* ── Tier & Size ── */}
-            {form !== 3 && <ConfiguratorSection
+            <ConfiguratorSection
                 title="2. Tier & Size"
                 isOpen={openSection === "tier"}
                 onToggle={() => toggleSection("tier")}
             >
                 <h3 className="text-xs font-semibold tracking-wider text-[#A05A2C] uppercase mb-3">Tier Layout</h3>
                 <div className="flex flex-wrap gap-2 mb-4">
-                    {CAKE_SIZES.map((item, idx) => (
+                    {CAKE_SIZES.slice(0, form === 3 ? 1 : CAKE_SIZES.length).map((item, idx) => (
                         <button
                             key={item.tier}
                             type="button"
@@ -711,7 +725,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                     </select>
                     <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[#A05A2C] pointer-events-none text-xs">▼</span>
                 </div>
-            </ConfiguratorSection>}
+            </ConfiguratorSection>
 
             {/* ── Design Style ── */}
             <ConfiguratorSection
@@ -757,95 +771,9 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                 </div>
             </ConfiguratorSection>
 
-            {/* ── Flavor ── */}
-            <ConfiguratorSection
-                title={selectedTierIndex === 0 ? "5. Flavor" : "5. Tier Flavor Layout"}
-                isOpen={openSection === "flavor"}
-                onToggle={() => toggleSection("flavor")}
-            >
-                {selectedTierIndex === 0 ? (
-                    <div className="flex flex-col gap-2">
-                        {flavors.map((f) => (
-                            <button
-                                key={f}
-                                type="button"
-                                className={`w-full px-4 py-3 text-left text-sm font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-[0.99] ${flavor === f
-                                    ? "bg-[#C05A11] border-[#C05A11] text-white font-semibold shadow-md shadow-[#C05A11]/20"
-                                    : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FFFDF9]"
-                                    }`}
-                                onClick={() => setFlavor(f)}
-                            >
-                                {FLAVOR_LABELS[f] || "Cake"} - {f}
-                            </button>
-                        ))}
-                    </div>
-                ) : (
-                    <div className="flex flex-col gap-3">
-                        <p className="text-xs text-[#A07060] italic">Choose the flavor for each tier in your cake layout.</p>
-                        <button
-                            type="button"
-                            className="self-start px-3 py-1.5 text-[11px] font-semibold text-[#A05A2C] bg-white border border-[#E6CCA2] rounded-lg hover:bg-[#FDF6E2] transition-all cursor-pointer active:scale-95"
-                            onClick={resetTierFlavorOverrides}
-                        >
-                            ↺ Reset tier flavors to Choco Moist
-                        </button>
-                        {Array.from({ length: selectedTierIndex + 1 }).map((_, idx) => (
-                            <label className="flex items-center justify-between gap-4 p-3 bg-white rounded-xl border border-[#E6CCA2]" key={`tier-flavor-${idx}`}>
-                                <span className="flex items-center gap-2 text-sm font-medium text-[#6E473B]">
-                                    <span
-                                        className="w-3 h-3 rounded-full border border-black/10 inline-block shadow-sm"
-                                        style={{
-                                            backgroundColor:
-                                                FLAVOR_VISUALS[selectedTierFlavors[idx]]
-                                                    ?.color || cakeColor.color,
-                                        }}
-                                    />
-                                    {activeTierLabels[idx] ?? tierFlavorLabels[idx] ?? `Tier ${idx + 1}`}
-                                </span>
-                                <select
-                                    className="px-3 py-1.5 text-xs rounded-lg bg-[#FFFDF9] border border-[#E6CCA2] text-[#6E473B] focus:outline-none focus:border-[#C05A11] cursor-pointer"
-                                    value={selectedTierFlavors[idx] || DEFAULT_FLAVOR}
-                                    onChange={(event) => setTierLayerFlavor(idx, event.target.value)}
-                                >
-                                    {flavors.map((f) => (
-                                        <option key={f} value={f}>{f}</option>
-                                    ))}
-                                </select>
-                            </label>
-                        ))}
-                    </div>
-                )}
-            </ConfiguratorSection>
-
-            {/* ── Icing Color ── */}
-            {(designStyle === "drip" || designStyle === "coquette") && <ConfiguratorSection
-                title="6. Icing Color"
-                isOpen={openSection === "icingColor"}
-                onToggle={() => toggleSection("icingColor")}
-            >
-                <div className="flex flex-wrap gap-2.5">
-                    {icingColors.map((c) => (
-                        <button
-                            key={c.name}
-                            type="button"
-                            className={`group relative w-9 h-9 rounded-full border-2 transition-all duration-200 cursor-pointer active:scale-90 hover:scale-105 focus:outline-none ${icingColor.name === c.name
-                                ? "border-[#C05A11] ring-2 ring-[#C05A11]/30 scale-105 shadow-md"
-                                : "border-transparent shadow-sm"
-                                }`}
-                            style={{ background: c.color }}
-                            title={c.name}
-                            onClick={() => setIcingColor(c)}
-                            aria-label={`Icing color ${c.name}`}
-                        >
-                            <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[9px] font-medium text-[#A07060] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none capitalize">{c.name}</span>
-                        </button>
-                    ))}
-                </div>
-            </ConfiguratorSection>}
-
             {/* ── Cake Color ── */}
             <ConfiguratorSection
-                title="7. Cake Color"
+                title="5. Cake Color"
                 isOpen={openSection === "cakeColor"}
                 onToggle={() => toggleSection("cakeColor")}
             >
@@ -854,22 +782,22 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         <button
                             key={c.name}
                             type="button"
-                            className={`w-9 h-9 rounded-full border-2 transition-all duration-200 cursor-pointer active:scale-90 hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 disabled:active:scale-100 focus:outline-none ${isCakeColorAvailable && selectedTierFlavors.every((layerFlavor, idx) =>
-                                layerFlavor === "Ube Chiffon" || (tierColors[idx]?.cakeColorOverride ?? defaultCakeColor[layerFlavor]) === c.color)
+                            className={`w-9 h-9 rounded-full border-2 transition-all duration-200 cursor-pointer active:scale-90 hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 disabled:active:scale-100 focus:outline-none ${activeTierLabels.every((_, idx) =>
+                                (tierColors[idx]?.cakeColorOverride ?? cakeColor.color) === c.color)
                                 ? "border-[#C05A11] ring-2 ring-[#C05A11]/30 scale-105 shadow-md"
                                 : "border-transparent shadow-sm"
                                 }`}
                             style={{ background: c.color }}
                             title={c.name}
                             onClick={() => setCakeColor(c)}
-                            disabled={!isCakeColorAvailable || customizeCakeColorPerTier}
+                            disabled={customizeCakeColorPerTier}
                             aria-label={`Cake color ${c.name}`}
                             aria-describedby="cake-color-note"
                         />
                     ))}
                 </div>
                 <p id="cake-color-note" className="mt-3 text-xs text-[#A07060]">
-                    Cake color is only available for Choco Moist and Vanilla Chiffon. Ube Chiffon uses its own default cake color and texture.
+                    All three textures use your cake color.
                 </p>
                 <div className="mt-3 flex flex-col">
                     <button
@@ -877,7 +805,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         className="self-start px-3 py-1.5 text-[11px] font-semibold text-[#A05A2C] bg-white border border-[#E6CCA2] rounded-lg hover:bg-[#FDF6E2] transition-all cursor-pointer active:scale-95"
                         onClick={resetTierCakeColors}
                     >
-                        ↺ Reset tier colors to flavor default
+                        ↺ Reset tier colors to cake color
                     </button>
                 </div>
                 <label className="mt-3 flex items-center gap-2 text-sm font-medium text-[#6E473B] cursor-pointer">
@@ -892,19 +820,15 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                 {customizeCakeColorPerTier && (
                     <div className="mt-3 flex flex-col gap-3">
                         {activeTierLabels.map((label, idx) => {
-                            const layerFlavor = selectedTierFlavors[idx] || DEFAULT_FLAVOR;
-                            const isColorLocked = layerFlavor === "Ube Chiffon";
-                            const color = isColorLocked ? defaultCakeColor[layerFlavor]
-                                : tierColors[idx]?.cakeColorOverride ?? defaultCakeColor[layerFlavor];
+                            const color = tierColors[idx]?.cakeColorOverride ?? cakeColor.color;
                             return (
-                                <div key={`tier-color-${idx}`} ref={openTierColorPicker === idx ? tierColorPickerRef : null} aria-disabled={isColorLocked}>
+                                <div key={`tier-color-${idx}`} ref={openTierColorPicker === idx ? tierColorPickerRef : null}>
                                     <button
                                         type="button"
                                         className="flex w-full items-center gap-2 p-3 bg-white rounded-xl border border-[#E6CCA2] text-left text-sm font-medium text-[#6E473B] cursor-pointer focus:outline-none focus:border-[#C05A11] disabled:opacity-40 disabled:cursor-not-allowed"
-                                        disabled={isColorLocked}
                                         onClick={() => setOpenTierColorPicker((current) => current === idx ? null : idx)}
                                         aria-label={`${label} cake color`}
-                                        aria-expanded={!isColorLocked && openTierColorPicker === idx}
+                                        aria-expanded={openTierColorPicker === idx}
                                         aria-controls={`tier-color-palette-${idx}`}
                                         aria-describedby="cake-color-note"
                                     >
@@ -913,10 +837,10 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                             style={{ backgroundColor: color }}
                                         />
                                         {label}
-                                        {isColorLocked && <span className="text-[10px]">Locked for Ube Chiffon</span>}
-                                        {!isColorLocked && <span className="ml-auto text-[#C05A11]" aria-hidden="true">⌄</span>}
+
+                                        <span className="ml-auto text-[#C05A11]" aria-hidden="true">⌄</span>
                                     </button>
-                                    {!isColorLocked && openTierColorPicker === idx && (
+                                    {openTierColorPicker === idx && (
                                         <div
                                             id={`tier-color-palette-${idx}`}
                                             role="group"
@@ -951,6 +875,82 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         })}
                     </div>
                 )}
+                {/* ── Icing Color ── */}
+                {(designStyle === "drip" || designStyle === "coquette") && <fieldset className="mt-4">
+                    <legend className="mb-2 text-sm font-semibold text-[#6E473B]">Icing Color</legend>
+                    <div className="flex flex-wrap gap-2.5">
+                        {icingColors.map((c) => (
+                            <button
+                                key={c.name}
+                                type="button"
+                                className={`group relative w-9 h-9 rounded-full border-2 transition-all duration-200 cursor-pointer active:scale-90 hover:scale-105 focus:outline-none ${icingColor.name === c.name
+                                    ? "border-[#C05A11] ring-2 ring-[#C05A11]/30 scale-105 shadow-md"
+                                    : "border-transparent shadow-sm"
+                                    }`}
+                                style={{ background: c.color }}
+                                title={c.name}
+                                onClick={() => setIcingColor(c)}
+                                aria-label={`Icing color ${c.name}`}
+                            >
+                                <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[9px] font-medium text-[#A07060] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none capitalize">{c.name}</span>
+                            </button>
+                        ))}
+                    </div>
+                </fieldset>}
+            </ConfiguratorSection>
+
+            <ConfiguratorSection
+                title="6. Texture"
+                isOpen={openSection === "texture"}
+                onToggle={() => toggleSection("texture")}
+            >
+                <div className="grid grid-cols-3 gap-2">
+                    {Object.entries(CAKE_TEXTURES).map(([id, texture]) => {
+                        const selected = cakeTexture.selectedTexture === id;
+                        const loading = selected && cakeTexture.loading;
+                        return (
+                            <button key={id} type="button" aria-pressed={selected} aria-busy={loading}
+                                onClick={() => setCakeTexture(previous => previous.selectedTexture === id
+                                    ? { selectedTexture: null, applied: null, maps: null, loading: false }
+                                    : { ...previous, selectedTexture: id, loading: true })}
+                                className="relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[#E6CCA2] bg-white text-xs sm:text-sm font-semibold text-[#6E473B] hover:border-[#C05A11] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#844414] aria-pressed:border-[#C05A11] aria-pressed:bg-[#F8E6CC] aria-pressed:ring-1 aria-pressed:ring-[#C05A11]">
+                                <TexturePreview id={id} url={selected ? texture.preview : null} />
+                                {selected && <span className="absolute right-2 top-2 rounded-full bg-[#A84E0E] p-1 text-white">
+                                    {loading ? <LoaderCircle className="size-4 motion-safe:animate-spin" aria-label="Loading texture" />
+                                        : <Check className="size-4" aria-hidden="true" />}
+                                </span>}
+                                <span className="m-auto py-2">{texture.label}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+                <p className="mt-3 text-xs text-[#6E473B]">Select the same texture again to restore the original finish.</p>
+            </ConfiguratorSection>
+
+            <ConfiguratorSection
+                title="7. Tier Flavor Layout"
+                isOpen={openSection === "flavor"}
+                onToggle={() => toggleSection("flavor")}
+            >
+                <div className="flex flex-col gap-3">
+                    {selectedTierFlavors.map((id, index) => (
+                        <label key={index} className="text-sm font-semibold text-[#6E473B]">
+                            Tier {index + 1}{selectedTierIndex > 0 && (index === 0 ? " (Bottom)" : index === selectedTierIndex ? " (Top)" : "")}
+                            <span className="relative mt-1.5 flex min-h-11 items-center justify-between gap-3 rounded-xl border border-[#E6CCA2] bg-white px-3 py-2.5 font-medium focus-within:ring-2 focus-within:ring-[#A84E0E]">
+                                <span aria-hidden="true">{tierFlavorLabels[index]}</span>
+                                <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-[#A84E0E]" />
+                                <select className="absolute inset-0 h-full w-full cursor-pointer text-base opacity-0"
+                                    value={id} onChange={event => setTierLayerFlavor(index, event.target.value)}>
+                                    {FLAVOR_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                                </select>
+                            </span>
+                        </label>
+                    ))}
+                    <button type="button" onClick={resetTierFlavorOverrides}
+                        className="self-start cursor-pointer rounded-lg border border-[#E6CCA2] bg-white px-3 py-2 text-xs font-semibold text-[#844414] hover:bg-[#FDF6E2]">
+                        Reset tier flavors
+                    </button>
+                </div>
             </ConfiguratorSection>
 
             {/* ── Cake Message ── */}
@@ -1489,7 +1489,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                 type="button"
                 className="w-full py-3.5 bg-[#C05A11] hover:bg-[#A84E0E] text-white font-bold rounded-xl shadow-md shadow-[#C05A11]/20 transition-all active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none cursor-pointer text-base text-center flex items-center justify-center gap-2"
                 onClick={handleAddToCart}
-                disabled={isSubmitting || !!pricingError}
+                disabled={isSubmitting || !!pricingError || cakeTexture.loading}
             >
                 {isSubmitting ? "Adding..." : <><ShoppingCart className="w-5 h-5" /> Add to Cart</>}
             </button>

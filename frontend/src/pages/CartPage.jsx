@@ -139,7 +139,7 @@ function CartPage() {
                                                         {/* Flavor */}
                                                         <div className="flex justify-between border-b border-dashed border-stone-200/60 pb-1">
                                                             <span className="font-medium text-stone-400 flex items-center gap-1"><Cake className="w-3.5 h-3.5" /> Flavor</span>
-                                                            <span className="font-semibold text-[#844414]">{d.flavor}</span>
+                                                            <span className="text-right font-semibold text-[#844414]">{tierFlavors[0]?.[1] ?? d.flavor}</span>
                                                         </div>
 
                                                         {tierFlavors.length > 0 && (
@@ -175,7 +175,7 @@ function CartPage() {
                                                                 {tierFlavors.length > 0 ? tierFlavors.map(([tierName, tierFlavor], index) => {
                                                                     const color = tierFlavor === "Ube Chiffon" ? defaultCakeColor[tierFlavor]
                                                                         : d.topping_layout?._tierColors
-                                                                            ? d.topping_layout._tierColors.tiers?.[index]?.cakeColorOverride ?? defaultCakeColor[tierFlavor]
+                                                                            ? d.topping_layout._tierColors.tiers?.[index]?.cakeColorOverride ?? defaultCakeColor[tierFlavor] ?? d.cake_color
                                                                             : d.cake_color;
                                                                     return (
                                                                         <span key={tierName} className="flex items-center gap-2">

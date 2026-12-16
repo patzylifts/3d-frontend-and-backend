@@ -2,70 +2,34 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import * as THREE from "three";
-import { DEFAULT_FLAVOR, FLAVOR_VISUALS, useCustomization } from "../../contexts/Customization";
+import { createCakeMaterials, loadCakeTexture, prepareCakeUVs } from "./cakeTextures";
+import { useCustomization } from "../../contexts/Customization";
 import CakeInscription from "../CakeInscription";
 import { useToppingDragPlacement } from "../ToppingDragControls";
 import { CAKE_GROUP_POSITION } from "./tierConfig";
 import { useCakeAsset } from "./cakeAssets";
 import { CakeDecorations, useDecorationPlacement } from "./CakeDecorations";
 
-const TEXTURE_URLS = {
-    choco: {
-        map: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/textures/choco_chiffon/Abstract_Organic_007_basecolor.jpg",
-        normalMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/textures/choco_chiffon/Abstract_Organic_006_normal.jpg",
-        roughnessMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/textures/choco_chiffon/Abstract_Organic_006_roughness.jpg",
-        aoMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/textures/choco_chiffon/Abstract_Organic_006_ambientOcclusion.jpg",
-    },
-    vanilla: {
-        map: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/vanilla/vanilla_chiffon_diffuseOriginal.jpg",
-        normalMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/vanilla/vanilla_chiffon_normal.jpg",
-        roughnessMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/vanilla/vanilla_chiffon_roughness.jpg",
-        aoMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/vanilla/vanilla_chiffon_ao.jpg",
-    },
-    ube: {
-        map: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/ube/ube_chiffon_diffuseOriginal.jpg",
-        normalMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/ube/ube_chiffon_normal.jpg",
-        roughnessMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/ube/ube_chiffon_roughness.jpg",
-        aoMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/ube/ube_chiffon_ao.jpg",
-    },
-};
-
-// Optional flavor maps must never suspend the cake or its pointer handlers.
-function useFlavorMaps(keys) {
-    const [maps, setMaps] = useState({});
+function useExteriorTexture({ cakeTexture, setCakeTexture }) {
+    const { gl } = useThree();
+    const { selectedTexture, loading } = cakeTexture;
     useEffect(() => {
-        if (!keys) return;
+        if (!loading || !selectedTexture) return;
         let active = true;
-        const loader = new THREE.TextureLoader();
-        const textures = [];
-        for (const key of keys.split("|")) {
-            for (const [property, url] of Object.entries(TEXTURE_URLS[key])) {
-                textures.push(loader.load(url, (texture) => {
-                    if (active) setMaps((prev) => ({
-                        ...prev, [key]: { ...prev[key], [property]: texture },
-                    }));
-                }, undefined, () => { /* The material keeps its flavor tint. */ }));
-            }
-        }
-        return () => {
-            active = false;
-            textures.forEach((texture) => texture.dispose());
-        };
-    }, [keys]);
-    return maps;
+        loadCakeTexture(selectedTexture, gl).then(maps => {
+            if (active) setCakeTexture(previous => previous.selectedTexture !== selectedTexture ? previous : {
+                selectedTexture, applied: selectedTexture, maps, loading: false,
+            });
+        }).catch(error => {
+            if (!active) return;
+            console.warn("Could not load cake texture", selectedTexture, error);
+            setCakeTexture(previous => previous.selectedTexture !== selectedTexture ? previous : {
+                ...previous, selectedTexture: previous.applied, loading: false,
+            });
+        });
+        return () => { active = false; };
+    }, [selectedTexture, loading, gl, setCakeTexture]);
 }
-
-const frosting = { roughness: 0.8, metalness: 0, envMapIntensity: 0.35 };
-
-const getFlavorMaterialProps = (flavorName, textureByFlavor, fallbackColor) => {
-    // Choco's original material tint is darker than its UI flavor swatch.
-    const flavorColor = flavorName === DEFAULT_FLAVOR ? "#683434" : FLAVOR_VISUALS[flavorName]?.color;
-    return {
-        color: fallbackColor || flavorColor,
-        ...frosting,
-        ...(textureByFlavor[flavorName] || {})
-    };
-};
 
 const isHeartCakeBase = (name) => {
     const lname = (name || "").toLowerCase();
@@ -78,11 +42,6 @@ const getCakeShape = (name) => {
     if (lname.includes("rectangle") || lname.includes("rect") || lname.includes("cube")) return "rectangle";
     if (lname.includes("round") || lname === "cake" || /^cake([._]\d+)?$/.test(lname)) return "round";
     return null;
-};
-
-const forEachMaterial = (materialValue, callback) => {
-    if (Array.isArray(materialValue)) materialValue.forEach(callback);
-    else if (materialValue) callback(materialValue);
 };
 
 const isHeartIcingObject = (object) => {
@@ -111,25 +70,8 @@ const setHeartIcingObjects = (scene, visible, material = null) => {
     }));
 };
 
-const cloneHeartBaseMaterial = (mesh) => {
-    if (mesh.userData.cakeBaseShape !== "heart" || !mesh.material?.clone || Array.isArray(mesh.material)) return;
-    const previousMaterial = mesh.material;
-    mesh.material = mesh.material.clone();
-    if (previousMaterial !== mesh.userData.originalModelMaterials) previousMaterial.dispose();
-};
-
-const sceneMaterialStates = new WeakMap();
-
-function applyMaterialsToScene(scene, {
-    defaultCakeColor, tierColors, form, selectedLayerFlavors, textureByFlavor,
-    tierIndex, designStyle, icingMaterial, heartIcingMaterial, envMap,
-}) {
-    const previous = sceneMaterialStates.get(scene);
-    const updateScene = !previous || previous.form !== form || previous.designStyle !== designStyle ||
-        previous.icingMaterial !== icingMaterial;
-    const cakeMeshes = [];
-
-    if (updateScene) scene.traverse((child) => {
+function applyMaterialsToScene(scene, { form, designStyle, icingMaterial, heartIcingMaterial }) {
+    scene.traverse((child) => {
         if (!child.isMesh) return;
         child.castShadow = child.receiveShadow = true;
         if (isInsideHeartIcing(child)) return;
@@ -146,73 +88,8 @@ function applyMaterialsToScene(scene, {
             return;
         }
         child.userData.cakeBaseShape = shape;
-        cakeMeshes.push(child);
     });
-
-    let sortedCakeMeshes = previous?.cakeMeshes || [];
-    if (updateScene) {
-        scene.updateWorldMatrix(true, true);
-        sortedCakeMeshes = cakeMeshes
-            .filter((mesh) => mesh.visible)
-            .map((mesh) => {
-                const box = new THREE.Box3().setFromObject(mesh);
-                return { mesh, y: box.getCenter(new THREE.Vector3()).y };
-            })
-            .sort((a, b) => a.y - b.y)
-            .map(({ mesh }) => mesh);
-    }
-
-    const cakeLayers = new Map(previous?.cakeLayers);
-    sortedCakeMeshes.forEach((mesh, idx) => {
-        const flavorName = selectedLayerFlavors[idx] ?? DEFAULT_FLAVOR;
-        const flavorDefaultColor = defaultCakeColor?.[flavorName] || getFlavorMaterialProps(flavorName, textureByFlavor).color;
-        const effectiveCakeColor = flavorName === "Ube Chiffon" ? flavorDefaultColor
-            : tierColors[idx]?.cakeColorOverride ?? flavorDefaultColor;
-        const hasDefaultModelAppearance = flavorName === DEFAULT_FLAVOR &&
-            tierColors[idx]?.cakeColorOverride == null;
-        if (hasDefaultModelAppearance) {
-            const originalMaterials = mesh.userData.originalModelMaterials;
-            if (originalMaterials) {
-                const previousLayer = cakeLayers.get(mesh);
-                if (previousLayer?.material && previousLayer.material !== originalMaterials) {
-                    forEachMaterial(previousLayer.material, (material) => material.dispose());
-                }
-                mesh.material = originalMaterials;
-                forEachMaterial(mesh.material, material => material.setValues({ ...frosting, envMap }));
-            }
-            cakeLayers.set(mesh, { material: mesh.material, flavorName, cakeColor: effectiveCakeColor });
-            mesh.castShadow = true;
-            mesh.receiveShadow = true;
-            return;
-        }
-        const materialProps = getFlavorMaterialProps(flavorName, textureByFlavor, effectiveCakeColor);
-        materialProps.envMap = envMap;
-        const previousLayer = cakeLayers.get(mesh);
-        if (!previousLayer || previousLayer.material !== mesh.material || mesh.material === mesh.userData.originalModelMaterials) {
-            if (previousLayer?.material && previousLayer.material !== mesh.userData.originalModelMaterials) {
-                forEachMaterial(previousLayer.material, (material) => material.dispose());
-            }
-            mesh.material = new THREE.MeshStandardMaterial(materialProps);
-        } else if (previousLayer.flavorName !== flavorName ||
-            ["map", "normalMap", "roughnessMap", "aoMap"].some((key) => mesh.material[key] !== (materialProps[key] ?? null))) {
-            cloneHeartBaseMaterial(mesh);
-            mesh.material.setValues({
-                ...materialProps,
-                ...Object.fromEntries(["map", "normalMap", "roughnessMap", "aoMap"].map((key) => [key, materialProps[key] ?? null])),
-            });
-            mesh.material.needsUpdate = true;
-        } else if (previousLayer.cakeColor !== effectiveCakeColor) {
-            cloneHeartBaseMaterial(mesh);
-            mesh.material.color.set(effectiveCakeColor);
-        }
-        cakeLayers.set(mesh, { material: mesh.material, flavorName, cakeColor: effectiveCakeColor });
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-    });
-
     setHeartIcingObjects(scene, form === 3 && designStyle === "coquette", heartIcingMaterial);
-
-    sceneMaterialStates.set(scene, { form, tierIndex, designStyle, icingMaterial, cakeMeshes: sortedCakeMeshes, cakeLayers });
 }
 
 function useCakeEnvironment() {
@@ -239,7 +116,7 @@ function useCakeEnvironment() {
 export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin, cakeGroupRef, controlsRef, onReady, readOnlyToppings = false }) {
     const customization = useCustomization();
     const {
-        form, tierColors, defaultCakeColor, icingColor, flavors, flavorTextureMap, tierFlavors,
+        form, tierColors, cakeColor, cakeTexture, icingColor,
         inscriptionText, textFont, inscriptionColor, inscriptionLayout, setInscriptionLayout,
         textSize, selectedSize, designStyle,
     } = customization;
@@ -247,36 +124,19 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
     const tierKey = `tier${selectedTierIndex + 1}`;
     const loadedTier = useCakeAsset(form === 3 ? "heart" : tierKey);
     const studio = useCakeEnvironment();
+    useExteriorTexture(customization);
     const scene = useMemo(() => {
         const copy = loadedTier.scene.clone(true);
         copy.traverse((mesh) => {
             if (!mesh.isMesh) return;
-            mesh.material = Array.isArray(mesh.material)
-                ? mesh.material.map((material) => material.clone()) : mesh.material.clone();
+            // The GLTF cache owns both originals, including their baked UVs.
             mesh.userData.originalModelMaterials = mesh.material;
+            mesh.userData.originalGeometry = mesh.geometry;
         });
         setHeartIcingObjects(copy, false);
         return copy;
     }, [loadedTier]);
 
-    useEffect(() => () => {
-        const materials = new Set();
-        scene.traverse((mesh) => {
-            if (!mesh.isMesh) return;
-            forEachMaterial(mesh.material, (material) => materials.add(material));
-            forEachMaterial(mesh.userData.originalModelMaterials, (material) => materials.add(material));
-        });
-        materials.forEach((material) => material.dispose());
-    }, [scene]);
-
-    const selectedLayerFlavors = tierFlavors[tierKey];
-    const keys = [...new Set(selectedLayerFlavors
-        .filter((flavor, i) => flavor !== DEFAULT_FLAVOR || tierColors[i]?.cakeColorOverride != null)
-        .map((flavor) => flavorTextureMap[flavor] || "choco"))].join("|");
-    const textureSetsByKey = useFlavorMaps(keys);
-    const textureByFlavor = useMemo(() => Object.fromEntries(
-        flavors.map((name) => [name, textureSetsByKey[flavorTextureMap[name] || "choco"]])
-    ), [flavors, flavorTextureMap, textureSetsByKey]);
     const icingMaterial = useMemo(() => new THREE.MeshPhysicalMaterial({
         color: icingColor?.color || "#3B1F18",
         roughness: 0.5,
@@ -299,18 +159,53 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
         scene, cakeGroupRef, controlsRef, state: customization, readOnly: readOnlyToppings, placement,
     });
     useLayoutEffect(() => {
-        applyMaterialsToScene(scene, {
-            form, tierIndex: selectedTierIndex, selectedLayerFlavors, tierColors, defaultCakeColor,
-            textureByFlavor, designStyle, icingMaterial, heartIcingMaterial, envMap: studio.environment,
-        });
+        applyMaterialsToScene(scene, { form, designStyle, icingMaterial, heartIcingMaterial });
         toppingDrag.reconcile(true);
         const next = toppingDrag.surface;
         if (!Number.isFinite(next?.topY)) throw new Error("Missing cake surface");
         placement.setSurface(next);
         setSurface(next);
         onReady?.(true);
-    }, [scene, form, selectedTierIndex, selectedSize, selectedLayerFlavors, tierColors, defaultCakeColor,
-        textureByFlavor, designStyle, icingMaterial, heartIcingMaterial, toppingDrag, placement, onReady, studio]);
+    }, [scene, form, selectedTierIndex, selectedSize, designStyle, icingMaterial, heartIcingMaterial,
+        toppingDrag, placement, onReady, cakeGroupRef]);
+
+    const textured = !!cakeTexture.maps;
+    const tinted = tierColors.some((tier, index) => index <= selectedTierIndex && tier.cakeColorOverride);
+    const bodies = useMemo(() => surface?.meshes.filter(mesh => mesh.userData.cakeBaseShape) ?? [], [surface]);
+    useLayoutEffect(() => {
+        if (surface !== toppingDrag.surface || (!textured && !tinted)) return;
+        for (const mesh of bodies) {
+            mesh.geometry = prepareCakeUVs(mesh, cakeGroupRef.current, surface, textured);
+        }
+        return () => {
+            for (const mesh of bodies) {
+                mesh.geometry.dispose();
+                mesh.geometry = mesh.userData.originalGeometry;
+            }
+        };
+    }, [surface, toppingDrag, bodies, cakeGroupRef, textured, tinted]);
+
+    useLayoutEffect(() => {
+        if (surface !== toppingDrag.surface || (!cakeTexture.maps && !tinted)) return;
+        const colors = tierColors.slice(0, selectedTierIndex + 1).map(tier => tier.cakeColorOverride ?? cakeColor.color);
+        const generated = [];
+        for (const mesh of bodies) {
+            const underIcing = mesh.userData.cakeBaseShape === "rectangle" && designStyle === "drip";
+            const materials = cakeTexture.maps
+                ? createCakeMaterials(cakeTexture, colors, studio.environment, underIcing)
+                : colors.map(color => {
+                    const copy = mesh.userData.originalModelMaterials.clone();
+                    copy.color.set(color);
+                    return copy;
+                });
+            generated.push(...materials);
+            mesh.material = materials.length === 1 ? materials[0] : materials;
+        }
+        return () => {
+            for (const mesh of bodies) mesh.material = mesh.userData.originalModelMaterials;
+            generated.forEach(material => material.dispose());
+        };
+    }, [surface, toppingDrag, bodies, cakeTexture.maps, tinted, tierColors, cakeColor, selectedTierIndex, designStyle, studio]);
 
     const activeTierBounds = useMemo(() => surface && new THREE.Box3(
         new THREE.Vector3(surface.minX, surface.topY, surface.minZ),

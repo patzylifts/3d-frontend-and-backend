@@ -6,8 +6,8 @@ import { transformWithOxc } from "vite";
 import * as THREE from "three";
 import { DEFAULT_CAKE_MESSAGE_LAYOUT, normalizeCakeMessage, normalizeCakeMessageLayout } from "../src/utils/cakeMessage.js";
 import { DEFAULT_CHOCOLATE_LAYOUT, hydrateChocolateLayouts, resizeChocolateLayouts } from "../src/utils/chocolateQuantity.js";
-import { getChocolateQuaternion, updateChocolateRotation } from "../src/utils/chocolateRotation.js";
-import { getGroundedNutY } from "../src/utils/nutPlacement.js";
+import { updateChocolateRotation } from "../src/utils/chocolateRotation.js";
+import { CAKE_TEXTURES, createCakeMaterials, loadCakeTexture } from "../src/components/cake/cakeTextures.js";
 import { createCakeCustomization } from "../src/utils/cakeCustomization.js";
 import * as tierConfig from "../src/components/cake/tierConfig.js";
 
@@ -21,9 +21,8 @@ async function compile(relativePath, names) {
 }
 
 const providerCode = await compile("../src/contexts/Customization.jsx", [
-    "CustomizationProvider", "CAKE_SIZES", "DEFAULT_FLAVOR", "FLAVOR_VISUALS", "TOPPING_SIZES", "TIER_FLAVOR_LABELS",
+    "CustomizationProvider", "CAKE_SIZES", "DEFAULT_FLAVOR", "FLAVOR_OPTIONS", "TOPPING_SIZES", "TIER_FLAVOR_LABELS",
 ]);
-const sceneCode = await compile("../src/components/cake/CakeTierScene.jsx", ["CakeTierScene", "TEXTURE_URLS"]);
 const React = { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }) };
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
@@ -31,6 +30,7 @@ function createBuilder(initialState) {
     const slots = [];
     let cursor = 0;
     const exports = runInNewContext(providerCode, {
+        CAKE_TEXTURES,
         React, DEFAULT_CAKE_MESSAGE_LAYOUT, normalizeCakeMessage, normalizeCakeMessageLayout, DEFAULT_CHOCOLATE_LAYOUT, hydrateChocolateLayouts, resizeChocolateLayouts, updateChocolateRotation,
         createContext: () => ({ Provider: "Provider" }),
         useEffect() {},
@@ -76,163 +76,43 @@ test("legacy cherry size choices cannot change the fixed per-cherry price", () =
     assert.equal(price("small"), price(undefined));
 });
 
-test("Tier 1 flavor cascades to every layout and upper-tier overrides survive navigation", () => {
+test("tier flavors are independent, bottom first, and removed tiers reset when added again", () => {
     const builder = createBuilder();
-    const state = builder.render();
-    for (let index = 0; index < 4; index++) {
-        const key = `tier${index + 1}`;
-        assert.deepEqual(plain(state.tierFlavors[key]), Array(index + 1).fill("Choco Moist"));
-        assert.equal(builder.select(index).selectedTierFlavors, state.tierFlavors[key]);
-    }
-    builder.select(0).setFlavor((previous) => previous === "Choco Moist" ? "Ube Chiffon" : previous);
-    assert.deepEqual(plain(builder.select(1).selectedTierFlavors), ["Ube Chiffon", "Ube Chiffon"]);
-    builder.render().setTierLayerFlavor(1, "Vanilla Chiffon");
-    assert.equal(builder.select(0).flavor, "Ube Chiffon");
-    assert.deepEqual(plain(builder.select(3).selectedTierFlavors), ["Ube Chiffon", "Vanilla Chiffon", "Ube Chiffon", "Ube Chiffon"]);
-    builder.render().setTierLayerFlavor(3, "Choco Moist");
-    builder.select(0);
-    assert.deepEqual(plain(builder.select(3).selectedTierFlavors), ["Ube Chiffon", "Vanilla Chiffon", "Ube Chiffon", "Choco Moist"]);
+    const first = builder.DEFAULT_FLAVOR;
+    assert.deepEqual(plain(builder.render().selectedTierFlavors), [first]);
+    builder.render().setTierLayerFlavor(0, "vanillaStrawberry");
+    builder.select(3);
+    assert.deepEqual(plain(builder.render().selectedTierFlavors), ["vanillaStrawberry", first, first, first]);
+    builder.render().setTierLayerFlavor(1, "ubeCustard");
+    builder.render().setTierLayerFlavor(2, "ubeCustard");
+    builder.render().setTierLayerFlavor(3, "mochaMousse");
+    const saved = saveDesign(builder);
+    assert.deepEqual(Object.values(saved.tier_flavors), [
+        "Vanilla with Strawberry Filling", "Ube with Custard Filling", "Ube with Custard Filling", "Mocha with Mousse Filling",
+    ]);
+    assert.equal(saved.flavor, "Vanilla Chiffon");
+    assert.deepEqual(saveDesign(createBuilder(saved)), saved);
+    builder.select(1);
+    assert.deepEqual(plain(builder.select(3).selectedTierFlavors), ["vanillaStrawberry", "ubeCustard", first, first]);
+    builder.render().setForm(3);
+    assert.deepEqual(plain(builder.render().selectedTierFlavors), ["vanillaStrawberry"]);
+    builder.render().setForm(1);
+    assert.deepEqual(plain(builder.select(2).selectedTierFlavors), ["vanillaStrawberry", first, first]);
+    builder.render().resetTierFlavorOverrides();
+    assert.deepEqual(plain(builder.render().selectedTierFlavors), [first, first, first]);
 });
 
-test("both Tier 1 flavor handlers replace earlier overrides and retain the cascade on every model", () => {
-    for (const handler of ["setFlavor", "setTierLayerFlavor"]) {
-        for (const flavor of ["Vanilla Chiffon", "Ube Chiffon"]) {
-            const builder = createBuilder();
-            builder.select(3);
-            for (let layer = 0; layer < 4; layer++) builder.render().setTierLayerFlavor(layer, "Choco Moist");
-            const previous = builder.render();
-            const state = builder.select(0);
-            if (handler === "setFlavor") state.setFlavor(flavor);
-            else state.setTierLayerFlavor(0, flavor);
-            const saved = builder.render();
-            for (const index of [3, 0, 2, 1, 3]) {
-                const current = builder.select(index);
-                assert.deepEqual(plain(current.selectedTierFlavors), Array(index + 1).fill(flavor));
-                assert.deepEqual(plain(current.selectedTierFlavorOverrides), Array(index + 1).fill(false));
-                assert.equal(current.tierFlavors, saved.tierFlavors);
-                assert.equal(current.tierFlavorOverrides, saved.tierFlavorOverrides);
-                for (const form of [1, 2]) {
-                    current.setForm(form);
-                    const meshes = cakeMaterials(builder);
-                    assert.equal(meshes.length, index + 1);
-                    assert.ok(meshes.every((mesh) => mesh.map.includes(`/${current.flavorTextureMap[flavor]}/`)));
-                }
-            }
-            assert.deepEqual(plain(previous.tierFlavors.tier4), Array(4).fill("Choco Moist"));
-            assert.deepEqual(plain(previous.tierFlavorOverrides.tier4), Array(4).fill(true));
-        }
-    }
+test("legacy saved layers retain their flavor family and missing layers use the default", () => {
+    const builder = createBuilder({ tier: "3 Tier Cake", tier_flavors: {
+        "Bottom Tier": "Vanilla Chiffon", "Top Tier": "Ube Chiffon",
+    } });
+    assert.deepEqual(plain(builder.render().selectedTierFlavors), ["vanillaCustard", builder.DEFAULT_FLAVOR, "ubeCustard"]);
 });
-
-test("manual upper-tab flavor changes affect only the chosen level after a Tier 1 cascade", () => {
-    for (const index of [1, 2, 3]) {
-        const builder = createBuilder();
-        builder.select(0).setFlavor("Vanilla Chiffon");
-        builder.select(index).setTierLayerFlavor(index, "Choco Moist");
-        builder.render().setTierLayerFlavor(0, "Ube Chiffon");
-        const saved = builder.render();
-        const expected = Array(4).fill("Vanilla Chiffon");
-        expected[0] = "Ube Chiffon";
-        expected[index] = "Choco Moist";
-        for (const selected of [0, 3, 1, 2, index]) {
-            const current = builder.select(selected);
-            assert.deepEqual(plain(current.selectedTierFlavors), expected.slice(0, selected + 1));
-            assert.equal(current.tierFlavors, saved.tierFlavors);
-            assert.equal(current.tierFlavorOverrides, saved.tierFlavorOverrides);
-        }
-    }
-});
-
-test("editing and revisiting every layout preserves its bottom-to-top flavors and other customizations", () => {
-    const builder = createBuilder();
-    const initial = builder.render();
-    initial.setCakeColor(initial.cakeColors[2]);
-    initial.setIcingColor(initial.icingColors[2]);
-    initial.setInscriptionText("Happy Birthday");
-    for (let index = 0; index < 4; index++) {
-        builder.select(index);
-        for (let layer = 0; layer <= index; layer++) {
-            const state = builder.render();
-            state.setTierLayerFlavor(layer, state.flavors[(index + layer + 1) % state.flavors.length]);
-        }
-    }
-    const saved = builder.render();
-    for (const index of [0, 3, 1, 2, 3, 0, 2, 1]) {
-        const state = builder.select(index);
-        assert.deepEqual(plain(state.selectedTierFlavors), plain(saved.tierFlavors.tier4.slice(0, index + 1)));
-        assert.equal(state.tierFlavors, saved.tierFlavors);
-        assert.equal(state.tierFlavorOverrides, saved.tierFlavorOverrides);
-        assert.equal(state.cakeColor, saved.cakeColor);
-        assert.equal(state.icingColor, saved.icingColor);
-        assert.equal(state.inscriptionText, "Happy Birthday");
-    }
-    builder.select(1).resetTierFlavorOverrides();
-    const reset = builder.render();
-    assert.deepEqual(plain(reset.selectedTierFlavors), ["Choco Moist", "Choco Moist"]);
-    assert.deepEqual(plain(reset.tierFlavors.tier4), ["Choco Moist", "Choco Moist", ...plain(saved.tierFlavors.tier4.slice(2))]);
-    assert.deepEqual(plain(reset.tierFlavorOverrides.tier4), [false, false, ...plain(saved.tierFlavorOverrides.tier4.slice(2))]);
-});
-
-test("saved layers survive tier count changes and missing layers default to Choco Moist", () => {
-    const sizes = createBuilder().CAKE_SIZES;
-    for (let index = 0; index < 4; index++) {
-        const builder = createBuilder({
-            tier: sizes[index].tier, flavor: "Vanilla Chiffon",
-            tier_flavors: { "Cake": "Ube Chiffon", "Bottom Tier": "Ube Chiffon", "Top Tier": "Vanilla Chiffon" },
-        });
-        for (let other = 0; other < 4; other++) {
-            const state = builder.select(other);
-            const expected = Array(other + 1).fill("Choco Moist");
-            expected[0] = "Ube Chiffon";
-            if (index > 0 && other >= index) expected[index] = "Vanilla Chiffon";
-            assert.deepEqual(plain(state.selectedTierFlavors), expected);
-        }
-    }
-    const legacy = createBuilder({ tier: sizes[3].tier, flavor: "Ube Chiffon" });
-    assert.deepEqual(plain(legacy.render().selectedTierFlavors), ["Ube Chiffon", "Choco Moist", "Choco Moist", "Choco Moist"]);
-});
-
-function createModel(tierCount) {
-    const scene = new THREE.Group();
-    // Reverse traversal order and use parent transforms to require world-space sorting.
-    for (let layer = tierCount - 1; layer >= 0; layer--) {
-        const parent = new THREE.Group();
-        parent.position.y = layer * 2;
-        for (const shape of ["round", "rectangle"]) {
-            const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 2));
-            mesh.name = `cake_${shape}_${layer}`;
-            parent.add(mesh);
-        }
-        scene.add(parent);
-    }
-    return { scene, nodes: {}, materials: {} };
-}
 
 function cakeMaterials(builder) {
-    const modelIndex = builder.render().selectedTierIndex;
-    const model = createModel(modelIndex + 1);
-    const { CakeTierScene } = runInNewContext(sceneCode, {
-        React, THREE, ...tierConfig, ...builder, getGroundedNutY, getChocolateQuaternion,
-        useCustomization: builder.render,
-        useMemo: (calculate) => calculate(), useLayoutEffect: (effect) => effect(), useEffect() {}, useRef: (value) => ({ current: value }), useFrame() {},
-        useGLTF: () => model,
-        useTexture: (urls) => Object.fromEntries(Object.entries(urls).map(([key, url]) => {
-            const texture = new THREE.Texture();
-            texture.name = url;
-            return [key, texture];
-        })),
-        useToppingDragPlacement: () => ({ isDragging: { current: false } }),
-        CakeInscription: "CakeInscription",
-    });
-    const rendered = CakeTierScene({ selectedTierIndex: modelIndex, cakeGroupRef: { current: null } });
-    const result = [];
-    rendered.props.children[0].props.object.traverse((mesh) => {
-        if (mesh.isMesh && mesh.visible) result.push({
-            name: mesh.name, color: mesh.material.color.getHexString(), roughness: mesh.material.roughness,
-            ...Object.fromEntries(["map", "normalMap", "roughnessMap", "aoMap"].map((key) => [key, mesh.material[key]?.name])),
-        });
-    });
-    return result.sort((a, b) => a.name.localeCompare(b.name));
+    const state = builder.render();
+    const colors = state.tierColors.slice(0, state.selectedTierIndex + 1).map(t => t.cakeColorOverride ?? state.cakeColor.color);
+    return plain(createCakeMaterials(state.cakeTexture, colors, null).map(material => material.color.getHexString()));
 }
 
 function saveDesign(builder) {
@@ -295,17 +175,34 @@ test("tier tabs retain the same scene component identity for the draggable messa
     }
 });
 
-test("the bottom Ube material remains on the model when a second tier is added", () => {
+test("new cakes and unsupported saved finishes use the model without requesting a texture", () => {
+    assert.deepEqual(Object.keys(CAKE_TEXTURES), ["buttercream", "drip", "fondant"]);
+    for (const texture of [undefined, null, "unknown"]) {
+        const builder = createBuilder({ topping_layout: { _design: { texture } } });
+        const state = builder.select(3);
+        assert.deepEqual(plain(state.cakeTexture), { selectedTexture: null, applied: null, maps: null, loading: false });
+        assert.equal(saveDesign(builder).topping_layout._design.texture, null);
+    }
+});
+
+test("flavor and size changes preserve the texture and independent tier tints", () => {
     const builder = createBuilder();
-    const state = builder.render();
-    state.setFlavor("Ube Chiffon");
-    state.setCakeColor(state.cakeColors.find((item) => item.name === "lavender"));
-    const before = cakeMaterials(builder)[0];
-    builder.select(1);
-    const after = cakeMaterials(builder).find((item) => item.name.endsWith("_0"));
-    assert.deepEqual(after, before);
-    builder.render().setTierLayerFlavor(1, "Vanilla Chiffon");
-    assert.deepEqual(cakeMaterials(builder).find((item) => item.name.endsWith("_0")), before);
+    const state = builder.select(1);
+    state.setCakeColor(state.cakeColors[2]);
+    state.setCakeTexture({ selectedTexture: "fondant", applied: "fondant", loading: false });
+    builder.render().setCustomizeCakeColorPerTier(true);
+    builder.render().setTierCakeColorOverride(1, "#ff0000");
+    for (const id of state.flavors) {
+        builder.render().setTierLayerFlavor(0, id);
+        builder.render().setTierLayerFlavor(1, id);
+        assert.deepEqual(cakeMaterials(builder), ["52e7d4", "ff0000"]);
+    }
+    builder.select(3);
+    const saved = saveDesign(builder);
+    assert.equal(saved.topping_layout._design.texture, "fondant");
+    const restored = createBuilder(saved);
+    assert.equal(restored.render().cakeTexture.selectedTexture, "fondant");
+    assert.deepEqual(cakeMaterials(restored), cakeMaterials(builder));
 });
 
 test("cart snapshots restore the complete design and exact per-layer materials", () => {
@@ -342,7 +239,7 @@ test("cart snapshots restore the complete design and exact per-layer materials",
         assert.deepEqual(saveDesign(restored), payload);
         assert.deepEqual(cakeMaterials(restored), original);
         const preserved = JSON.stringify(payload);
-        builder.render().setTierLayerFlavor(0, "Ube Chiffon");
+        builder.render().setTierLayerFlavor(0, "ubeCustard");
         builder.render().setToppingPosition("chocolate-0", 80, 80, [1, 3, 1]);
         assert.equal(JSON.stringify(payload), preserved);
         assert.deepEqual(cakeMaterials(restored), original);
@@ -423,12 +320,12 @@ test("an oversized number-candle size can reset to Small while preserving its le
 test("different saved cakes keep their own flavors, material tints, shape and toppings", () => {
     const first = createBuilder();
     first.select(2);
-    first.render().setTierLayerFlavor(1, "Ube Chiffon");
-    first.render().setTierLayerFlavor(2, "Vanilla Chiffon");
+    first.render().setTierLayerFlavor(1, "ubeCustard");
+    first.render().setTierLayerFlavor(2, "vanillaCustard");
     first.render().setCakeColor(first.render().cakeColors[2]);
     const firstPayload = saveDesign(first);
     const second = createBuilder();
-    second.render().setFlavor("Vanilla Chiffon");
+    second.render().setFlavor("vanillaCustard");
     second.render().setForm(2);
     second.render().setChocolateCount(2);
     const secondPayload = saveDesign(second);
@@ -442,67 +339,47 @@ test("different saved cakes keep their own flavors, material tints, shape and to
 test("randomizing clears previous material overrides and keeps the shared tier design consistent", () => {
     const builder = createBuilder();
     builder.select(3);
-    for (let layer = 0; layer < 4; layer++) builder.render().setTierLayerFlavor(layer, "Ube Chiffon");
+    for (let layer = 0; layer < 4; layer++) builder.render().setTierLayerFlavor(layer, "ubeCustard");
     builder.render().generateRandomCake();
     const state = builder.render();
-    for (let index = 0; index < 4; index++) {
-        assert.deepEqual(plain(state.tierFlavors[`tier${index + 1}`]), plain(state.tierFlavors.tier4.slice(0, index + 1)));
-        assert.deepEqual(plain(state.tierFlavorOverrides[`tier${index + 1}`]), Array(index + 1).fill(false));
-    }
+    assert.equal(state.selectedTierFlavors.length, state.selectedTierIndex + 1);
+    assert.ok(state.selectedTierFlavors.every(id => state.flavors.includes(id)));
     const payload = saveDesign(builder);
     const restored = createBuilder(payload);
     assert.deepEqual(saveDesign(restored), payload);
     assert.deepEqual(cakeMaterials(restored), cakeMaterials(builder));
 });
 
-test("remounted models render their own saved layout in bottom-to-top order during navigation", () => {
-    const builder = createBuilder();
-    for (let index = 0; index < 4; index++) {
-        builder.select(index);
-        for (let layer = 0; layer <= index; layer++) {
-            const state = builder.render();
-            state.setTierLayerFlavor(layer, state.flavors[(layer + index) % state.flavors.length]);
-        }
-    }
-    const models = Array.from({ length: 4 }, (_, index) => createModel(index + 1));
-    const { CakeTierScene, TEXTURE_URLS } = runInNewContext(sceneCode, {
-        React, THREE, ...tierConfig, ...builder,
-        getGroundedNutY, getChocolateQuaternion,
-        useCustomization: builder.render,
-        useMemo: (calculate) => calculate(),
-        useLayoutEffect: (effect) => effect(),
-        useEffect() {}, useRef: (value) => ({ current: value }),
-        useFrame() {},
-        useGLTF: (url) => models[Number(url.match(/tier(\d)/)[1]) - 1],
-        useTexture: (urls) => Object.fromEntries(Object.entries(urls).map(([key, url]) => {
-            const texture = new THREE.Texture();
-            texture.name = url;
-            return [key, texture];
-        })),
-        useToppingDragPlacement: () => ({ isDragging: { current: false } }),
-        CakeInscription: "CakeInscription",
+test("texture sets load on demand, retry failures, and cache maps with the correct channels", async t => {
+    const requests = [];
+    let fail = true;
+    t.mock.method(THREE.TextureLoader.prototype, "loadAsync", async url => {
+        requests.push(url);
+        if (fail && url === CAKE_TEXTURES.drip.height) throw new Error("offline");
+        return new THREE.Texture();
     });
-    const saved = builder.render();
-    for (const form of [1, 2]) {
-        builder.render().setForm(form);
-        for (const selected of [0, 3, 1, 2, 0]) {
-            builder.select(selected);
-            // A previous model may still render while another model's assets suspend.
-            for (let modelIndex = 0; modelIndex < 4; modelIndex++) {
-                const rendered = CakeTierScene({ selectedTierIndex: modelIndex, cakeGroupRef: { current: null } });
-                const scene = rendered.props.children[0].props.object;
-                const visible = [];
-                scene.traverse((mesh) => { if (mesh.isMesh && mesh.visible) visible.push(mesh); });
-                assert.equal(visible.length, modelIndex + 1);
-                for (const mesh of visible) {
-                    const layer = Number(mesh.name.split("_").at(-1));
-                    const flavor = saved.tierFlavors[`tier${modelIndex + 1}`][layer];
-                    const textureKey = saved.flavorTextureMap[flavor];
-                    assert.equal(mesh.material.map.name, TEXTURE_URLS[textureKey].map);
-                    assert.equal(mesh.material.normalMap.name, TEXTURE_URLS[textureKey].normalMap);
-                    assert.equal(mesh.material.aoMap.name, TEXTURE_URLS[textureKey].aoMap);
-                }
-            }
+    const renderer = { capabilities: { getMaxAnisotropy: () => 16 } };
+    const buttercream = await loadCakeTexture("buttercream", renderer);
+    assert.equal(requests.length, 4);
+    assert.ok(requests.every(url => url.includes("/Buttercream/")));
+    await assert.rejects(loadCakeTexture("drip", renderer), /offline/);
+    fail = false;
+    for (const key of Object.keys(CAKE_TEXTURES)) {
+        const maps = await loadCakeTexture(key, renderer);
+        assert.equal(await loadCakeTexture(key, renderer), maps);
+        const [mat] = createCakeMaterials({ applied: key, maps }, ["#ff0000"], null);
+        assert.equal(mat.color.getHexString(), "ff0000");
+        assert.equal(mat.roughness, 1);
+        assert.equal(mat.metalness, 0);
+        assert.equal(mat.map.colorSpace, THREE.SRGBColorSpace);
+        for (const map of [mat.bumpMap, mat.normalMap, mat.roughnessMap]) {
+            assert.equal(map.colorSpace, THREE.NoColorSpace);
+            assert.equal(map.anisotropy, 8);
+            assert.equal(map.channel, 0);
+            assert.equal(map.wrapS, THREE.RepeatWrapping);
+            assert.equal(map.wrapT, THREE.RepeatWrapping);
         }
     }
+    assert.equal(await loadCakeTexture("buttercream", renderer), buttercream);
+    assert.equal(requests.length, 13);
 });

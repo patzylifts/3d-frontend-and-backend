@@ -1,14 +1,14 @@
 import { normalizeCakeMessage } from "./cakeMessage.js";
 
 export function createCakeCustomization(state, { tier, labels, previewImage }) {
-    const layerFlavors = state.selectedTierFlavors.slice(0, labels.length);
+    const layerFlavors = state.tierFlavorLabels.slice(0, labels.length);
     // Copy the complete design at submission time so later builder edits cannot
     // change the cart's saved cake or its per-layer material colors.
     return JSON.parse(JSON.stringify({
         shape: state.form === 1 ? "round" : state.form === 3 ? "heart" : "rectangle",
         cake_color: state.cakeColor.color,
         icing_color: state.icingColor.color,
-        flavor: layerFlavors[0],
+        flavor: state.pricingFlavor,
         tier: tier.tier,
         size: state.selectedSize,
         tier_flavors: Object.fromEntries(labels.map((label, index) => [label, layerFlavors[index]])),
@@ -22,7 +22,7 @@ export function createCakeCustomization(state, { tier, labels, previewImage }) {
         topping_layout: {
             ...state.toppingLayout,
             _preview: { version: 1, image: previewImage },
-            _design: { version: 1, tier_flavor_overrides: state.selectedTierFlavorOverrides.slice(0, labels.length) },
+            _design: { version: 1, texture: state.cakeTexture.selectedTexture },
             _decorations: {
                 version: 1,
                 selected: state.selectedDecorations,

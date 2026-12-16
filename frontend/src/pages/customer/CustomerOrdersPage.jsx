@@ -104,7 +104,11 @@ function OrderItemsList({ items = [], orderId, onItemClick }) {
                                             {cust.shape}
                                         </span>
                                     )}
-                                    {cust.flavor && (
+                                    {Object.keys(cust.tier_flavors || {}).length ? Object.entries(cust.tier_flavors).map(([tier, flavor]) => (
+                                        <span key={tier} className="bg-[#FAF5EB] px-2.5 py-0.5 rounded-lg font-semibold border border-[#F3E5D0]">
+                                            {tier}: {flavor}
+                                        </span>
+                                    )) : cust.flavor && (
                                         <span className="bg-[#FAF5EB] px-2.5 py-0.5 rounded-lg font-semibold border border-[#F3E5D0]">
                                             Flavor: {cust.flavor}
                                         </span>
@@ -213,7 +217,8 @@ export function InvoiceModal({ order, onClose }) {
                             <tbody>
                                 {items.map((item, idx) => {
                                     const customization = item.customization;
-                                    const details = customization && [customization.shape, customization.flavor, customization.size].filter(Boolean).join(" • ");
+                                    const flavors = Object.entries(customization?.tier_flavors || {}).map(([tier, flavor]) => `${tier}: ${flavor}`).join(" • ");
+                                    const details = customization && [customization.shape, flavors || customization.flavor, customization.size].filter(Boolean).join(" • ");
                                     return (
                                         <tr key={item.id || idx}>
                                             <td>

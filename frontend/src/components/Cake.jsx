@@ -53,13 +53,6 @@ export function Cake(props) {
         return null;
     }, [materials, icingColor]);
 
-    //Choco
-    const coffeeTextureProps = useTexture({
-        map: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/textures/choco_chiffon/Abstract_Organic_007_basecolor.jpg",
-        normalMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/textures/choco_chiffon/Abstract_Organic_006_normal.jpg",
-        roughnessMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/textures/choco_chiffon/Abstract_Organic_006_roughness.jpg",
-        aoMap: "https://cdn.jsdelivr.net/gh/patzylifts/cake-assets@main/textures/choco_chiffon/Abstract_Organic_006_ambientOcclusion.jpg",
-    });
 
     //Vanilla
     const milkshakeTextureProps = useTexture({
@@ -81,7 +74,7 @@ export function Cake(props) {
 
     const textures = {
         'choco': abstractTextureProps,
-        'vanilla': coffeeTextureProps,
+        'vanilla': milkshakeTextureProps,
         'ube': milkshakeTextureProps
     };
 

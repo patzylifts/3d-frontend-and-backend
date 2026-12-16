@@ -104,7 +104,7 @@ export default function OrderItemDetailsModal({ item, onClose }) {
                             <span className="capitalize">{details.shape || "Not specified"}</span>
                         </SpecificationRow>
                         <SpecificationRow Icon={Cake} label="Flavor" divider>
-                            <span className="text-[#844414]">{details.flavor || "Not specified"}</span>
+                            <span className="text-[#844414]">{tierFlavors[0]?.[1] || details.flavor || "Not specified"}</span>
                         </SpecificationRow>
                     </dl>
 
@@ -133,7 +133,7 @@ export default function OrderItemDetailsModal({ item, onClose }) {
                                     {tierFlavors.map(([tier, flavor], index) => {
                                         const color = flavor === "Ube Chiffon" ? defaultCakeColor[flavor]
                                             : details.topping_layout?._tierColors
-                                                ? details.topping_layout._tierColors.tiers?.[index]?.cakeColorOverride ?? defaultCakeColor[flavor]
+                                                ? details.topping_layout._tierColors.tiers?.[index]?.cakeColorOverride ?? defaultCakeColor[flavor] ?? details.cake_color
                                                 : details.cake_color;
                                         return (
                                             <span key={tier} className="flex items-center gap-2">
