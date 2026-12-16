@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from "react";
-import { Cake, Cherry, Cookie, Flame, MessageSquare, Palette, Ruler, Sparkles, Wheat, X } from "lucide-react";
-import { defaultCakeColor } from "../../contexts/Customization";
+import { Cake, Cherry, Cookie, Flame, Flower2, MessageSquare, Palette, Ruler, Sparkles, Wheat, X } from "lucide-react";
+import { defaultCakeColor, roseLabels } from "../../contexts/Customization";
 
 const MESSAGE_COLORS = {
     "#EF4444": "Red", "#FACC15": "Yellow", "#22C55E": "Green",
@@ -69,6 +69,7 @@ export default function OrderItemDetailsModal({ item, onClose }) {
         ["balls", "Balls", Sparkles], ["nuts", "Nuts", Wheat],
         ["cherry", "Cherry", Cherry], ["sprinkles", "Sprinkles", Sparkles],
     ].filter(([key]) => details[`has_${key}`]);
+    for (const label of roseLabels(details.topping_layout)) addons.push([label, label, Flower2]);
 
     return (
         <dialog

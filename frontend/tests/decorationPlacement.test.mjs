@@ -76,19 +76,20 @@ for (const round of [true, false]) {
         const { add, placement } = setup(round, 4);
         for (const id of ["ginko_leaf", "cute_flower", "giftbox-2", "hershey_kisses-1", "ribbon", "oreo", "flower1", "ball1", "flower2", "butterfly"]) {
             const { entry, remove } = add(id, 0.18, 0.25);
+            const initialScale = id === "flower1" || id === "flower2" ? 0.8 : 1;
             placement.beginGizmo(id);
             for (let i = 0; i < 3; i++) {
                 const wall = 1 + i * 0.25;
                 placement.dragGizmo(id, new Matrix4().makeRotationY(Math.PI / 2).setPosition(0, 99, wall + 0.125));
                 const { position, scale } = entry.root;
                 assert.ok(Math.abs(position.y - (3 - i + 0.002)) < 1e-6, id);
-                assert.deepEqual(scale.toArray(), [1, 1, 1], id);
-                assert.ok(position.z - 0.09 > wall, id);
-                assert.ok(position.z + 0.09 < wall + 0.25, id);
+                assert.deepEqual(scale.toArray(), Array(3).fill(initialScale), id);
+                assert.ok(position.z - 0.09 * initialScale > wall, id);
+                assert.ok(position.z + 0.09 * initialScale < wall + 0.25, id);
             }
             placement.dragGizmo(id, new Matrix4());
             placement.end();
-            assert.equal(entry.root.scale.x, 1);
+            assert.equal(entry.root.scale.x, initialScale);
             assert.ok(Math.abs(entry.root.position.y - 4.002) < 1e-6);
             remove();
         }
@@ -194,8 +195,10 @@ test("gizmo movement clamps at the rim, cancels cleanly, and stays disabled in s
 });
 
 test("rose and butterfly copies resize gradually around their planted base", () => {
-    for (const id of ["flower2", "butterfly"]) {
+    for (const id of ["flower1", "flower2", "butterfly"]) {
         const { add, customization, placement } = setup(true, 2);
+        customization.decorationTransforms[id] = { size: "medium" };
+        customization.decorationTransforms[id + "-1"] = { size: "medium" };
         const first = add(id, 0.2, 0.2).entry;
         const second = add(id + "-1", 0.2, 0.2).entry;
         const start = second.root.position.clone();
@@ -235,6 +238,35 @@ function modelBuilder() {
         THREE, TOPPING_SIZES: {}, getTransformedToppingBox,
     });
 }
+
+test("rose petals keep independent colors, both blooms and a grounded pivot at either size", () => {
+    const buildModel = modelBuilder();
+    for (const id of ["flower1", "flower2"]) {
+        const file = readFileSync(new URL(`../public/models/customizer/${id}.glb`, import.meta.url));
+        const { materials } = JSON.parse(file.toString("utf8", 20, 20 + file.readUInt32LE(12)));
+        const scene = new Group();
+        for (const { name } of materials) scene.add(new Mesh(new BoxGeometry(), new THREE.MeshStandardMaterial({ name })));
+        const leaf = new THREE.MeshStandardMaterial({ name: "leaf", color: "green" });
+        scene.add(new Mesh(new BoxGeometry(), leaf));
+        const first = buildModel(id, { scene }, 2);
+        const second = buildModel(id, { scene }, 2);
+        assert.equal(first.materials.length, id === "flower1" ? 1 : 2);
+        assert.equal(first.object.children.at(-1).material, leaf);
+        for (const material of first.materials) {
+            material.color.set("#F4C430");
+            assert.deepEqual([material.roughness, material.metalness, material.envMapIntensity], [0.72, 0, 0.35]);
+        }
+        assert.ok(second.materials.every(material => material.color.getHexString() === "ffffff"));
+        const root = new Group();
+        root.add(first.object);
+        for (const size of [0.8, 1]) {
+            root.scale.setScalar(size);
+            const box = new Box3().setFromObject(root, true);
+            assert.ok(Math.abs(box.min.y) < 1e-6);
+            assert.ok(Math.hypot(box.max.x - box.min.x, box.max.z - box.min.z) > 2 * 0.21);
+        }
+    }
+});
 
 test("Gold Ball replaces the pearl texture on the clone only", () => {
     const scene = new Group();
@@ -293,6 +325,7 @@ test("only the editable selection mounts a decoration transform", async () => {
     const { Decoration } = runInNewContext(`${code}\n;({ Decoration });`, {
         React: { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }) },
         Component: class {}, THREE, DecorationTransform: "DecorationTransform", DECORATION_OPTIONS: [],
+        useThree: select => select({ scene }),
         TOPPER_DECORATION_IDS: new Set(["birthday_topper1"]), TOPPING_SIZES: {},
         useCakeAsset: () => ({ scene }), useCustomization: () => ({ setActiveDecoration: (id) => selected.push(id) }),
         useMemo: (fn) => fn(), useRef: () => ({ current: null }), useLayoutEffect() {},

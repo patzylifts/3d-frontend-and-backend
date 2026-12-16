@@ -21,7 +21,7 @@ async function compile(relativePath, names) {
 }
 
 const providerCode = await compile("../src/contexts/Customization.jsx", [
-    "CustomizationProvider", "CAKE_SIZES", "DEFAULT_FLAVOR", "FLAVOR_OPTIONS", "TOPPING_SIZES", "TIER_FLAVOR_LABELS",
+    "CustomizationProvider", "CAKE_SIZES", "DEFAULT_FLAVOR", "FLAVOR_OPTIONS", "TOPPING_SIZES", "TIER_FLAVOR_LABELS", "roseLabels",
 ]);
 const React = { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }) };
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -175,8 +175,27 @@ test("tier tabs retain the same scene component identity for the draggable messa
     }
 });
 
+test("both rose styles retain per-piece colors, sizes and rotation in saved orders", () => {
+    const builder = createBuilder();
+    for (const [id, defaultColor] of [["flower1", "#F283A6"], ["flower2", "#C81D25"]]) {
+        builder.render().setSelectedDecoration(id);
+        builder.render().setDecorationCount(id, 6);
+        builder.render().setDecorationTransform(id, { spin: 1 });
+        const copy = id + "-1";
+        builder.render().setDecorationTransform(copy, { color: "#F8F6F0" });
+        builder.render().setDecorationTransform(copy, { size: "medium" });
+        builder.render().setDecorationTransform(copy, { spin: 2 });
+        const saved = saveDesign(builder);
+        const restored = createBuilder(saved).render().decorationTransforms;
+        assert.deepEqual(plain(restored[id]), { color: defaultColor, size: "small", spin: 1 });
+        assert.deepEqual(plain(restored[copy]), { color: "#F8F6F0", size: "medium", spin: 2 });
+    }
+    assert.deepEqual(plain(builder.roseLabels(saveDesign(builder).topping_layout)), ["Rose 1 × 5", "Rose 2 × 5"]);
+});
+
 test("new cakes and unsupported saved finishes use the model without requesting a texture", () => {
-    assert.deepEqual(Object.keys(CAKE_TEXTURES), ["buttercream", "drip", "fondant"]);
+    assert.deepEqual(Object.keys(CAKE_TEXTURES), ["buttercream", "cream", "drip", "fondant"]);
+    assert.equal(CAKE_TEXTURES.buttercream.label, "Combed Buttercream");
     for (const texture of [undefined, null, "unknown"]) {
         const builder = createBuilder({ topping_layout: { _design: { texture } } });
         const state = builder.select(3);
@@ -369,17 +388,21 @@ test("texture sets load on demand, retry failures, and cache maps with the corre
         assert.equal(await loadCakeTexture(key, renderer), maps);
         const [mat] = createCakeMaterials({ applied: key, maps }, ["#ff0000"], null);
         assert.equal(mat.color.getHexString(), "ff0000");
-        assert.equal(mat.roughness, 1);
+        const frosting = key === "cream" || key === "buttercream";
+        assert.equal(mat.roughness, frosting ? 0.8 : 1);
+        assert.equal(mat.bumpScale, frosting ? 0.006 : 0.012);
+        assert.equal(mat.normalScale.x, frosting ? 0.55 : 1);
+        assert.equal(mat.envMapIntensity, 0.35);
         assert.equal(mat.metalness, 0);
         assert.equal(mat.map.colorSpace, THREE.SRGBColorSpace);
         for (const map of [mat.bumpMap, mat.normalMap, mat.roughnessMap]) {
             assert.equal(map.colorSpace, THREE.NoColorSpace);
             assert.equal(map.anisotropy, 8);
             assert.equal(map.channel, 0);
-            assert.equal(map.wrapS, THREE.RepeatWrapping);
-            assert.equal(map.wrapT, THREE.RepeatWrapping);
+            assert.equal(map.wrapS, frosting ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping);
+            assert.equal(map.wrapT, map.wrapS);
         }
     }
     assert.equal(await loadCakeTexture("buttercream", renderer), buttercream);
-    assert.equal(requests.length, 13);
+    assert.equal(requests.length, 17);
 });

@@ -1,7 +1,7 @@
 import { useCart } from "../context/CartContext";
 import { Link, useNavigate } from "react-router-dom";
 import CakePreview3D from "../components/admin/CakePreview3D";
-import { defaultCakeColor } from "../contexts/Customization";
+import { defaultCakeColor, roseLabels } from "../contexts/Customization";
 import {
     ShoppingBag,
     Cake,
@@ -10,6 +10,7 @@ import {
     Sparkles,
     Wheat,
     Cherry,
+    Flower2,
     Ruler,
     MessageSquare,
     Palette,
@@ -116,6 +117,7 @@ function CartPage() {
                                                     d.has_nuts && { label: "Nuts", Icon: Wheat },
                                                     d.has_cherry && { label: "Cherry", Icon: Cherry },
                                                     d.has_sprinkles && { label: "Sprinkles", Icon: Sparkles },
+                                                    ...roseLabels(d.topping_layout).map(label => ({ label, Icon: Flower2 })),
                                                 ].filter(Boolean);
 
                                                 return (

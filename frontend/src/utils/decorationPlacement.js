@@ -5,7 +5,7 @@ const up = new Vector3(0, 1, 0);
 const gap = 0.002;
 const fitToLedge = new Set(["ginko_leaf", "cute_flower", "giftbox", "hershey_kisses", "ribbon",
     "oreo", "flower1", "ball1", "flower2", "butterfly"]);
-const sizeScale = size => size === "small" ? 0.8 : 1;
+const sizeScale = (size, asset) => (size ?? (asset === "butterfly" ? "medium" : "small")) === "small" ? 0.8 : 1;
 
 function dimensions(bounds, contacts, cherry = false) {
     const size = bounds.getSize(new Vector3());
@@ -356,11 +356,11 @@ export function createDecorationPlacement(current, store, invalidate) {
             const cherry = id.startsWith("cherry-");
             const point = preferred ? new Vector3(...preferred) : layout ? pointFromBoard(layout.x, layout.y, cherry) : center.clone();
             const asset = id.split("-")[0];
-            const resizable = asset === "flower2" || asset === "butterfly";
+            const resizable = asset === "flower1" || asset === "flower2" || asset === "butterfly";
             const item = { id, root, topOnly, layout, cherry, sphere: new Sphere(),
                 ...dimensions(bounds, contacts, cherry), fitLedge: fitToLedge.has(asset),
                 upright: upright && { ...upright, ...dimensions(upright.bounds, upright.contacts) },
-                resizable, sizeScale: resizable ? sizeScale(saved?.size) : 1 };
+                asset, resizable, sizeScale: resizable ? sizeScale(saved?.size, asset) : 1 };
             entries.set(id, item);
             root.visible = false;
             const angle = saved?.spin || 0;
@@ -377,7 +377,7 @@ export function createDecorationPlacement(current, store, invalidate) {
             const { customization, onResizeBlocked } = current();
             for (const item of entries.values()) {
                 if (!item.resizable || !item.hit || drag?.item === item) continue;
-                const target = sizeScale(customization.decorationTransforms[item.id]?.size);
+                const target = sizeScale(customization.decorationTransforms[item.id]?.size, item.asset);
                 if (item.sizeScale === target) continue;
                 const previous = item.sizeScale;
                 const next = target + (previous - target) * Math.exp(-22 * delta);

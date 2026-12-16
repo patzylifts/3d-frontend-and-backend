@@ -10,7 +10,7 @@ const cakeColors = [
     { color: "#70fd9d", name: "mint" },
     { color: "#52e7d4", name: "blue" },
     { color: "#ffa500", name: "orange" },
-    { color: "#ff0000", name: "red" },
+    { color: "#851722", name: "red" },
     { color: "#222222", name: "black" },
     { color: "#ececec", name: "white" },
     { color: "#a56bff", name: "lavender" },
@@ -23,11 +23,12 @@ const cakeColors = [
 
 const icingColors = [
     { color: "#3B1F18", name: "chocolate" },
-    { color: "#FFF7EA", name: "vanilla cream" },
+    { color: "#F6ECC9", name: "vanilla cream" },
     { color: "#F7A8C8", name: "pink" },
     { color: "#B980F0", name: "ube" },
     { color: "#AEE8D5", name: "mint" },
     { color: "#F3C96B", name: "caramel" },
+    { color: "#851722", name: "red" },
 ];
 
 export const FLAVOR_OPTIONS = [
@@ -141,8 +142,8 @@ export const DECORATION_OPTIONS = [
     { id: "hershey_kisses", label: "Chocolate Kiss", themeGroup: "All Themes", max: 12 },
     { id: "ribbon", label: "Bow Ribbon", themeGroup: "All Themes" },
     { id: "oreo", label: "Oreo Cookie", themeGroup: "All Themes" },
-    { id: "flower1", label: "Pink Rose", themeGroup: "All Themes", max: 5 },
-    { id: "flower2", label: "Red Rose", themeGroup: "All Themes", max: 5 },
+    { id: "flower1", label: "Rose 1", themeGroup: "All Themes", max: 5 },
+    { id: "flower2", label: "Rose 2", themeGroup: "All Themes", max: 5 },
     { id: "butterfly", label: "Butterfly", themeGroup: "All Themes", max: 5 },
     { id: "ball1", label: "Gold Ball", themeGroup: "All Themes" },
 ];
@@ -150,6 +151,19 @@ export const DECORATION_OPTIONS = [
 export const BUTTERFLY_COLORS = { red: "#D91F36", purple: "#8B3BC6", pink: "#F361A6" };
 export const GIFT_BOX_COLORS = { Red: "#E63946", Yellow: "#F4D35E", Blue: "#3A86FF", White: "#FFFFFF", Black: "#111111" };
 export const giftBoxColor = color => Object.values(GIFT_BOX_COLORS).includes(color) ? color : GIFT_BOX_COLORS.Red;
+export const ROSE_COLORS = { Red: "#C81D25", White: "#F8F6F0", Yellow: "#F4C430", Pink: "#F283A6" };
+export const isRose = id => id === "flower1" || id === "flower2";
+export const roseColor = (id, color) => Object.values(ROSE_COLORS).includes(color)
+    ? color : id === "flower1" ? ROSE_COLORS.Pink : ROSE_COLORS.Red;
+
+export function roseLabels(layout) {
+    const selected = layout?._decorations?.selected;
+    if (!Array.isArray(selected)) return [];
+    return DECORATION_OPTIONS.filter(({ id }) => isRose(id) && selected.includes(id)).map(({ id, label }) => {
+        const count = selected.filter(key => key === id).length;
+        return count > 1 ? `${label} × ${count}` : label;
+    });
+}
 
 const DEFAULT_TOPPING_LAYOUT = {
     inscription: DEFAULT_CAKE_MESSAGE_LAYOUT,
@@ -413,15 +427,15 @@ export const CustomizationProvider = (props) => {
         });
         setActiveDecoration(null);
     };
-    const trimGiftBoxes = count => {
+    const trimCopies = (id, count) => {
         setDecorationTransforms(previous => {
             const next = { ...previous };
-            for (let i = count; i < 5; i++) delete next[i ? `giftbox-${i}` : "giftbox"];
+            for (let i = count; i < 5; i++) delete next[i ? `${id}-${i}` : id];
             return next;
         });
     };
     const setSelectedDecoration = (decoration) => {
-        if (decoration === "giftbox") trimGiftBoxes(0);
+        if (decoration === "giftbox" || isRose(decoration)) trimCopies(decoration, 0);
         if (OCCASION_TOPPER_IDS.has(decoration) && !OCCASION_TOPPERS_BY_THEME[cakeTheme]?.has(decoration)) return;
         setSelectedDecorations((previous) => {
             const removing = previous.includes(decoration);
@@ -439,7 +453,7 @@ export const CustomizationProvider = (props) => {
         const max = DECORATION_OPTIONS.find(option => option.id === id)?.max;
         if (!max || !selectedDecorations.includes(id)) return;
         const count = Math.min(max, Math.max(1, Math.trunc(Number(value)) || 1));
-        if (id === "giftbox") trimGiftBoxes(count);
+        if (id === "giftbox" || isRose(id)) trimCopies(id, count);
         // Keep one price key per piece. Only scene instances need unique IDs.
         setSelectedDecorations(previous => [
             ...previous.filter(key => key !== id), ...Array(count).fill(id),
@@ -497,7 +511,11 @@ export const CustomizationProvider = (props) => {
             let next = transform;
             if (asset === "giftbox") {
                 next = { ...previous[decoration], ...transform, color: giftBoxColor(transform.color ?? previous[decoration]?.color) };
-            } else if (asset === "flower2" || asset === "butterfly") {
+            } else if (isRose(asset)) {
+                next = { ...previous[decoration], ...transform };
+                next.color = roseColor(asset, next.color);
+                next.size = next.size === "medium" ? "medium" : "small";
+            } else if (asset === "butterfly") {
                 const size = transform.size ?? previous[decoration]?.size;
                 next = { ...previous[decoration], ...transform, size: size === "small" ? "small" : "medium" };
             }

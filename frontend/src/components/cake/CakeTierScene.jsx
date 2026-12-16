@@ -169,13 +169,13 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
     }, [scene, form, selectedTierIndex, selectedSize, designStyle, icingMaterial, heartIcingMaterial,
         toppingDrag, placement, onReady, cakeGroupRef]);
 
-    const textured = !!cakeTexture.maps;
+    const finish = cakeTexture.applied;
     const tinted = tierColors.some((tier, index) => index <= selectedTierIndex && tier.cakeColorOverride);
     const bodies = useMemo(() => surface?.meshes.filter(mesh => mesh.userData.cakeBaseShape) ?? [], [surface]);
     useLayoutEffect(() => {
-        if (surface !== toppingDrag.surface || (!textured && !tinted)) return;
+        if (surface !== toppingDrag.surface || (!finish && !tinted)) return;
         for (const mesh of bodies) {
-            mesh.geometry = prepareCakeUVs(mesh, cakeGroupRef.current, surface, textured);
+            mesh.geometry = prepareCakeUVs(mesh, cakeGroupRef.current, surface, finish);
         }
         return () => {
             for (const mesh of bodies) {
@@ -183,7 +183,7 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
                 mesh.geometry = mesh.userData.originalGeometry;
             }
         };
-    }, [surface, toppingDrag, bodies, cakeGroupRef, textured, tinted]);
+    }, [surface, toppingDrag, bodies, cakeGroupRef, finish, tinted]);
 
     useLayoutEffect(() => {
         if (surface !== toppingDrag.surface || (!cakeTexture.maps && !tinted)) return;

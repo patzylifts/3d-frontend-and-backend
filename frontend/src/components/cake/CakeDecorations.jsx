@@ -3,7 +3,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import DecorationTransform from "./DecorationTransform";
 import * as THREE from "three";
 import { toast } from "react-toastify";
-import { BUTTERFLY_COLORS, DECORATION_OPTIONS, giftBoxColor, TOPPER_DECORATION_IDS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
+import { BUTTERFLY_COLORS, DECORATION_OPTIONS, giftBoxColor, roseColor, TOPPER_DECORATION_IDS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
 import { useToppingDragStore } from "../ToppingDragControls";
 import { getTransformedToppingBox } from "../../utils/toppingDragPlacement";
 import { createDecorationPlacement } from "../../utils/decorationPlacement";
@@ -102,8 +102,10 @@ function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
     const extent = bounds.getSize(new THREE.Vector3());
     const footprint = Math.hypot(extent.x, extent.z);
     // Fit five copies of each rose and butterfly while keeping each model intact.
-    const maxSpan = heartTopper ? 0.5 : ["flower1", "flower2", "butterfly"].includes(asset) ? 0.21 : 0.72;
-    const scale = Math.min(asset === "butterfly" ? 0.32 : TOPPING_SIZES[size] || 1, width * maxSpan / footprint);
+    const rose = asset === "flower1" || asset === "flower2";
+    const maxSpan = heartTopper ? 0.5 : asset === "butterfly" ? 0.21 : 0.72;
+    const scale = rose ? width * 0.34 / footprint
+        : Math.min(asset === "butterfly" ? 0.32 : TOPPING_SIZES[size] || 1, width * maxSpan / footprint);
     const pivot = bounds.getCenter(new THREE.Vector3()).setY(bounds.min.y);
     for (const contact of contacts) contact.sub(pivot).multiplyScalar(scale);
     object.position.copy(pivot).multiplyScalar(-scale);
@@ -131,11 +133,13 @@ function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
                 color: "#111111", roughness: 0.55, side: THREE.DoubleSide,
             });
             materials.push(mesh.material);
-        } else if (asset === "flower2") {
-            mesh.material = mesh.material.clone();
-            mesh.material.color.set("#B81232");
-            mesh.material.metalness = 0;
-            mesh.material.roughness = 0.72;
+        } else if (rose && /^(rose|Pink_rose_retopo)\./i.test(mesh.material.name)) {
+            // Keep the relief of both blooms without baking the source pink tint into other colors.
+            const { normalMap, normalScale, aoMap } = mesh.material;
+            mesh.material = new THREE.MeshStandardMaterial({
+                normalMap, normalScale, aoMap, side: THREE.DoubleSide,
+                roughness: 0.72, metalness: 0, envMapIntensity: 0.35,
+            });
             materials.push(mesh.material);
         }
     });
@@ -159,7 +163,10 @@ function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
 function Decoration({ id, asset, surface, placement, layout, quantity, number, metal, selected, readOnly }) {
     const gltf = useCakeAsset(asset);
     const { setActiveDecoration, butterflyColors, decorationTransforms } = useCustomization();
-    const color = asset === "giftbox" && giftBoxColor(decorationTransforms[id]?.color);
+    const rose = asset === "flower1" || asset === "flower2";
+    const color = rose ? roseColor(asset, decorationTransforms[id]?.color)
+        : asset === "giftbox" && giftBoxColor(decorationTransforms[id]?.color);
+    const studio = useThree(state => state.scene);
     const butterflyColor = butterflyColors?.[id];
     const root = useRef();
     const width = Math.min(surface.maxX - surface.minX, surface.maxZ - surface.minZ);
@@ -169,8 +176,11 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
         [asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper]);
     useLayoutEffect(() => () => model.materials.forEach(material => material.dispose()), [model]);
     useLayoutEffect(() => {
-        if (color) model.materials.forEach(material => material.color.set(color));
-    }, [model, color]);
+        if (color) model.materials.forEach(material => {
+            material.color.set(color);
+            if (rose) material.envMap = studio.environment;
+        });
+    }, [model, color, rose, studio]);
     useLayoutEffect(() => {
         if (asset !== "butterfly") return;
         const wings = model.object.getObjectByName("butterfly_color");

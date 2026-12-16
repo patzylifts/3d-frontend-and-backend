@@ -5,7 +5,7 @@ import { OrbitControls, ContactShadows } from "@react-three/drei";
 import { DndContext, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import { useLocation, useNavigate } from "react-router-dom";
 import * as THREE from "three";
-import { BUTTERFLY_COLORS, CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, FLAVOR_OPTIONS, GIFT_BOX_COLORS, giftBoxColor, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
+import { BUTTERFLY_COLORS, CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, FLAVOR_OPTIONS, GIFT_BOX_COLORS, giftBoxColor, INSCRIPTION_COLOR_OPTIONS, isRose, ROSE_COLORS, roseColor, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
 import { PiButterfly } from "react-icons/pi";
 import { useCart } from "../context/CartContext";
 import CakeModel, { TierLoadingFallback } from "../components/cake/CakeModel";
@@ -56,6 +56,7 @@ export { CakeModel };
 // Show a local swatch until the customer requests this finish.
 const textureSwatches = {
     buttercream: "repeating-linear-gradient(172deg, #fff3d5, #f4d6a6 11px, #dbac77 14px, #fff7e0 17px)",
+    cream: "radial-gradient(ellipse at 35% 20%, #fffef7, #f8ecd5 58%, #eddbbb)",
     drip: "radial-gradient(ellipse at 35% 0%, #c98f70, #75412d 50%, #482419)",
     fondant: "linear-gradient(145deg, #ffe9e5, #edb6af)",
 };
@@ -797,7 +798,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                     ))}
                 </div>
                 <p id="cake-color-note" className="mt-3 text-xs text-[#A07060]">
-                    All three textures use your cake color.
+                    All textures use your cake color.
                 </p>
                 <div className="mt-3 flex flex-col">
                     <button
@@ -904,14 +905,14 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                 isOpen={openSection === "texture"}
                 onToggle={() => toggleSection("texture")}
             >
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                     {Object.entries(CAKE_TEXTURES).map(([id, texture]) => {
                         const selected = cakeTexture.selectedTexture === id;
                         const loading = selected && cakeTexture.loading;
                         return (
                             <button key={id} type="button" aria-pressed={selected} aria-busy={loading}
                                 onClick={() => setCakeTexture(previous => previous.selectedTexture === id
-                                    ? { selectedTexture: null, applied: null, maps: null, loading: false }
+                                    ? previous
                                     : { ...previous, selectedTexture: id, loading: true })}
                                 className="relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[#E6CCA2] bg-white text-xs sm:text-sm font-semibold text-[#6E473B] hover:border-[#C05A11] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#844414] aria-pressed:border-[#C05A11] aria-pressed:bg-[#F8E6CC] aria-pressed:ring-1 aria-pressed:ring-[#C05A11]">
                                 <TexturePreview id={id} url={selected ? texture.preview : null} />
@@ -924,7 +925,6 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         );
                     })}
                 </div>
-                <p className="mt-3 text-xs text-[#6E473B]">Select the same texture again to restore the original finish.</p>
             </ConfiguratorSection>
 
             <ConfiguratorSection
@@ -1113,14 +1113,17 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         />
                     </label>
                 ))}
-                {DECORATION_OPTIONS.filter(({ id }) => id === "flower2" || id === "butterfly").map(({ id: asset, label }) =>
+                {DECORATION_OPTIONS.filter(({ id }) => isRose(id) || id === "butterfly").map(({ id: asset, label }) =>
                     selectedDecorations.filter(key => key === asset).map((_, index) => {
                         const id = index ? `${asset}-${index}` : asset;
-                        const selected = decorationTransforms[id]?.size === "small" ? "small" : "medium";
-                        const title = `${label} ${index + 1} size`;
+                        const rose = isRose(asset);
+                        const selected = decorationTransforms[id]?.size ?? (rose ? "small" : "medium");
+                        const color = rose && roseColor(asset, decorationTransforms[id]?.color);
+                        const piece = rose ? `${label} · Piece ${index + 1}` : `${label} ${index + 1}`;
+                        const title = `${piece} size`;
                         return (
-                            <div key={id} role="group" aria-label={title} className="mb-3 flex items-center justify-between gap-2 text-xs font-semibold text-[#6E473B]">
-                                <span>{title}{activeDecoration === id && " · Selected"}</span>
+                            <div key={id} role="group" aria-label={title} className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#6E473B]">
+                                <span>{rose ? piece : title}{activeDecoration === id && " · Selected"}</span>
                                 <div className="flex shrink-0 gap-1 rounded-lg border border-[#ECD9B4] bg-[#FDF6E2] p-1">
                                     {["small", "medium"].map(size => (
                                         <button key={size} type="button" aria-pressed={selected === size}
@@ -1133,6 +1136,23 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                         </button>
                                     ))}
                                 </div>
+                                {rose && (
+                                    <fieldset className="grid w-full grid-cols-4 gap-2">
+                                        <legend className="sr-only">{piece} color</legend>
+                                        {Object.entries(ROSE_COLORS).map(([name, value]) => (
+                                            <label key={name} className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border py-1.5 focus-within:ring-2 focus-within:ring-[#C05A11] ${color === value
+                                                ? "border-[#C05A11] bg-[#FFF5E6]" : "border-transparent hover:bg-[#FFF5E6]"}`}>
+                                                <input type="radio" name={`rose_color-${id}`} value={value} className="sr-only"
+                                                    checked={color === value} onClick={() => setActiveDecoration(id)}
+                                                    onChange={() => setDecorationTransform(id, { color: value })} />
+                                                <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-black/15" style={{ backgroundColor: value }}>
+                                                    {color === value && <Check size={15} strokeWidth={3} color={name === "Red" ? "white" : "#111111"} />}
+                                                </span>
+                                                {name}
+                                            </label>
+                                        ))}
+                                    </fieldset>
+                                )}
                             </div>
                         );
                     })
