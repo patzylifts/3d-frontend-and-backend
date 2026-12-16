@@ -145,7 +145,7 @@ export const DECORATION_OPTIONS = [
     { id: "flower1", label: "Rose 1", themeGroup: "All Themes", max: 5 },
     { id: "flower2", label: "Rose 2", themeGroup: "All Themes", max: 5 },
     { id: "butterfly", label: "Butterfly", themeGroup: "All Themes", max: 5 },
-    { id: "ball1", label: "Gold Ball", themeGroup: "All Themes" },
+    { id: "ball1", label: "Gold Ball", themeGroup: "All Themes", max: 5 },
 ];
 
 export const BUTTERFLY_COLORS = { red: "#D91F36", purple: "#8B3BC6", pink: "#F361A6" };
@@ -435,7 +435,7 @@ export const CustomizationProvider = (props) => {
         });
     };
     const setSelectedDecoration = (decoration) => {
-        if (decoration === "giftbox" || isRose(decoration)) trimCopies(decoration, 0);
+        if (decoration === "giftbox" || decoration === "ball1" || isRose(decoration)) trimCopies(decoration, 0);
         if (OCCASION_TOPPER_IDS.has(decoration) && !OCCASION_TOPPERS_BY_THEME[cakeTheme]?.has(decoration)) return;
         setSelectedDecorations((previous) => {
             const removing = previous.includes(decoration);
@@ -453,7 +453,7 @@ export const CustomizationProvider = (props) => {
         const max = DECORATION_OPTIONS.find(option => option.id === id)?.max;
         if (!max || !selectedDecorations.includes(id)) return;
         const count = Math.min(max, Math.max(1, Math.trunc(Number(value)) || 1));
-        if (id === "giftbox" || isRose(id)) trimCopies(id, count);
+        if (id === "giftbox" || id === "ball1" || isRose(id)) trimCopies(id, count);
         // Keep one price key per piece. Only scene instances need unique IDs.
         setSelectedDecorations(previous => [
             ...previous.filter(key => key !== id), ...Array(count).fill(id),
@@ -515,7 +515,7 @@ export const CustomizationProvider = (props) => {
                 next = { ...previous[decoration], ...transform };
                 next.color = roseColor(asset, next.color);
                 next.size = next.size === "medium" ? "medium" : "small";
-            } else if (asset === "butterfly") {
+            } else if (asset === "butterfly" || asset === "ball1") {
                 const size = transform.size ?? previous[decoration]?.size;
                 next = { ...previous[decoration], ...transform, size: size === "small" ? "small" : "medium" };
             }

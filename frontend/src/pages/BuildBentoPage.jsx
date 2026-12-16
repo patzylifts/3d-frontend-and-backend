@@ -1113,7 +1113,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         />
                     </label>
                 ))}
-                {DECORATION_OPTIONS.filter(({ id }) => isRose(id) || id === "butterfly").map(({ id: asset, label }) =>
+                {DECORATION_OPTIONS.filter(({ id }) => isRose(id) || id === "butterfly" || id === "ball1").map(({ id: asset, label }) =>
                     selectedDecorations.filter(key => key === asset).map((_, index) => {
                         const id = index ? `${asset}-${index}` : asset;
                         const rose = isRose(asset);

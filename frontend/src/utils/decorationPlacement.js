@@ -5,12 +5,12 @@ const up = new Vector3(0, 1, 0);
 const gap = 0.002;
 const fitToLedge = new Set(["ginko_leaf", "cute_flower", "giftbox", "hershey_kisses", "ribbon",
     "oreo", "flower1", "ball1", "flower2", "butterfly"]);
-const sizeScale = (size, asset) => (size ?? (asset === "butterfly" ? "medium" : "small")) === "small" ? 0.8 : 1;
+const sizeScale = (size, asset) => (size ?? (asset === "butterfly" || asset === "ball1" ? "medium" : "small")) === "small" ? 0.8 : 1;
 
-function dimensions(bounds, contacts, cherry = false) {
+function dimensions(bounds, contacts, round = false) {
     const size = bounds.getSize(new Vector3());
     return { contacts, height: size.y, halfX: size.x / 2, halfZ: size.z / 2,
-        margin: cherry ? Math.max(size.x, size.z) / 2 + gap : Math.hypot(size.x, size.z) / 2 };
+        margin: round ? Math.max(size.x, size.z) / 2 + gap : Math.hypot(size.x, size.z) / 2 };
 }
 
 // Every decoration is normalized once to a bottom-center pivot in cake coordinates.
@@ -126,7 +126,7 @@ export function createDecorationPlacement(current, store, invalidate) {
             for (const { x, z, wall } of getCherryLedgePlanes(tier)) {
                 const speed = x * direction.x + z * direction.z;
                 if (speed <= 0) continue;
-                const radius = item.cherry ? item.margin * scale : scale * (
+                const radius = item.round ? item.margin * scale : scale * (
                     Math.abs(x * cos - z * sin) * body.halfX + Math.abs(x * sin + z * cos) * body.halfZ);
                 const edge = wall - x * center.x - z * center.z - side * (radius + gap);
                 limit = Math.min(limit, edge / speed);
@@ -356,9 +356,10 @@ export function createDecorationPlacement(current, store, invalidate) {
             const cherry = id.startsWith("cherry-");
             const point = preferred ? new Vector3(...preferred) : layout ? pointFromBoard(layout.x, layout.y, cherry) : center.clone();
             const asset = id.split("-")[0];
-            const resizable = asset === "flower1" || asset === "flower2" || asset === "butterfly";
-            const item = { id, root, topOnly, layout, cherry, sphere: new Sphere(),
-                ...dimensions(bounds, contacts, cherry), fitLedge: fitToLedge.has(asset),
+            const resizable = asset === "flower1" || asset === "flower2" || asset === "butterfly" || asset === "ball1";
+            const round = cherry || asset === "ball1";
+            const item = { id, root, topOnly, layout, cherry, round, sphere: new Sphere(),
+                ...dimensions(bounds, contacts, round), fitLedge: fitToLedge.has(asset),
                 upright: upright && { ...upright, ...dimensions(upright.bounds, upright.contacts) },
                 asset, resizable, sizeScale: resizable ? sizeScale(saved?.size, asset) : 1 };
             entries.set(id, item);
