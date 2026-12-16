@@ -4,7 +4,7 @@ import { getCherryLedgePlanes } from "./toppingDragPlacement.js";
 const up = new Vector3(0, 1, 0);
 const gap = 0.002;
 const fitToLedge = new Set(["ginko_leaf", "cute_flower", "giftbox", "hershey_kisses", "ribbon",
-    "oreo", "flower1", "ball1", "flower2", "butterfly"]);
+    "oreo", "flower1", "ball1", "balls", "flower2", "butterfly"]);
 const sizeScale = (size, asset) => (size ?? (asset === "butterfly" || asset === "ball1" ? "medium" : "small")) === "small" ? 0.8 : 1;
 
 function dimensions(bounds, contacts, round = false) {
@@ -249,9 +249,13 @@ export function createDecorationPlacement(current, store, invalidate) {
         return false;
     }
 
-    function coordinates({ hit: { point }, cherry }) {
+    function placementBoard(id) {
+        return id.startsWith("cherry-") || id === "balls" || id.startsWith("balls-") ? surface.ledges : surface;
+    }
+
+    function coordinates({ hit: { point }, id }) {
         const pct = (x, min, max) => Math.max(0, Math.min(100, 100 * (x - min) / (max - min)));
-        const board = cherry ? surface.ledges : surface;
+        const board = placementBoard(id);
         return { x: pct(point.x, board.minX, board.maxX), y: pct(point.z, board.minZ, board.maxZ) };
     }
 
@@ -272,8 +276,8 @@ export function createDecorationPlacement(current, store, invalidate) {
         }
     }
 
-    function pointFromBoard(x, y, cherry) {
-        const board = cherry ? surface.ledges : surface;
+    function pointFromBoard(x, y, id) {
+        const board = placementBoard(id);
         return new Vector3(board.minX + x * (board.maxX - board.minX) / 100,
             surface.topY, board.minZ + y * (board.maxZ - board.minZ) / 100);
     }
@@ -354,7 +358,7 @@ export function createDecorationPlacement(current, store, invalidate) {
             const saved = customization.decorationTransforms[id];
             const preferred = saved?.contact || layout?.position || saved?.position;
             const cherry = id.startsWith("cherry-");
-            const point = preferred ? new Vector3(...preferred) : layout ? pointFromBoard(layout.x, layout.y, cherry) : center.clone();
+            const point = preferred ? new Vector3(...preferred) : layout ? pointFromBoard(layout.x, layout.y, id) : center.clone();
             const asset = id.split("-")[0];
             const resizable = asset === "flower1" || asset === "flower2" || asset === "butterfly" || asset === "ball1";
             const round = cherry || asset === "ball1";
@@ -418,7 +422,7 @@ export function createDecorationPlacement(current, store, invalidate) {
         moveMarker(id, x, y) {
             const item = entries.get(id);
             if (!item || (!drag && !begin(item)) || drag.item !== item) return false;
-            place(item, surfaceHit(item, pointFromBoard(x, y, item.cherry), drag.angle), drag.angle);
+            place(item, surfaceHit(item, pointFromBoard(x, y, id), drag.angle), drag.angle);
             store?.publish(id, coordinates(item));
             return true;
         },

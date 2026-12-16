@@ -165,6 +165,9 @@ export function roseLabels(layout) {
     });
 }
 
+// Keep the original key for the first piece so older cakes still load.
+export const BALL_IDS = ["balls", "balls-1", "balls-2", "balls-3", "balls-4"];
+
 const DEFAULT_TOPPING_LAYOUT = {
     inscription: DEFAULT_CAKE_MESSAGE_LAYOUT,
     candle: { x: 50, y: 50, size: "small", mode: "gold", color: "gold" },
@@ -220,7 +223,7 @@ const fixedCherryLayout = (layout = {}) => {
 const hydrateToppingLayout = (initialState) => {
     const savedLayout = initialState?.topping_layout || {};
 
-    return Object.fromEntries(
+    const layout = Object.fromEntries(
         Object.entries(DEFAULT_TOPPING_LAYOUT).map(([key, defaultLayout]) => [
             key,
             key === "inscription" ? normalizeCakeMessageLayout(savedLayout[key]) : key === "cherry"
@@ -230,6 +233,11 @@ const hydrateToppingLayout = (initialState) => {
             },
         ])
     );
+    for (const id of BALL_IDS.slice(1)) {
+        if (!savedLayout[id]) break;
+        layout[id] = { ...DEFAULT_TOPPING_LAYOUT.balls, ...savedLayout[id] };
+    }
+    return layout;
 };
 
 const hydrateCherryLayouts = (initialState) => {
@@ -464,6 +472,7 @@ export const CustomizationProvider = (props) => {
         if (!decoration) return;
         if (decoration === "candle") setCandle(false);
         else if (decoration === "balls") setBalls(false);
+        else if (decoration.startsWith("balls-")) return setBallCount(BALL_IDS.indexOf(decoration), true);
         else if (decoration === "nuts") setNuts(false);
         else if (decoration === "sprinkles") setSprinkles(false);
         else if (decoration === "chocolate") setChocolate(false);
@@ -547,6 +556,21 @@ export const CustomizationProvider = (props) => {
     const [toppingLayout, setToppingLayout] = useState(
         () => hydrateToppingLayout(initialState)
     );
+    const ballIds = BALL_IDS.filter(id => toppingLayout[id]);
+    const setBallCount = (value, rejected = false) => {
+        const count = Math.max(1, Math.min(BALL_IDS.length, Math.trunc(Number(value)) || 1));
+        setToppingLayout(previous => {
+            const next = { ...previous };
+            // Several copies can fail to fit together. A later rejection must not restore an earlier one.
+            if (!rejected) {
+                for (const id of BALL_IDS.slice(1, count)) next[id] ??= { ...DEFAULT_TOPPING_LAYOUT.balls };
+            }
+            for (const id of BALL_IDS.slice(count)) delete next[id];
+            return next;
+        });
+        trimCopies("balls", count);
+        setActiveDecoration(rejected ? null : BALL_IDS[count - 1]);
+    };
     // LANDMARK: init tier flavors from admin payload
     const [selectedTierFlavors, setTierFlavors] = useState(() => hydrateTierFlavors(initialState, selectedTierIndex + 1));
     const [cakeTexture, setCakeTexture] = useState(() => {
@@ -962,6 +986,8 @@ export const CustomizationProvider = (props) => {
                 setChocolateRotation,
                 balls,
                 setBalls,
+                ballIds,
+                setBallCount,
                 nuts,
                 setNuts,
                 cherry,

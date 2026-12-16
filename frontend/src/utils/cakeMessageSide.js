@@ -9,14 +9,13 @@ export function getCakeMessageWalls(caps, parent) {
     const { round } = caps;
     const inverse = parent.matrixWorld.clone().invert();
     const points = [];
-    const dripHeights = [];
+    const drips = [];
     const vertex = new Vector3();
     for (const mesh of caps.meshes) {
         const transform = new Matrix4().multiplyMatrices(inverse, mesh.matrixWorld);
         for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
             mesh.getVertexPosition(i, vertex).applyMatrix4(transform);
-            if (mesh.userData.cakeDrip) dripHeights.push(vertex.y);
-            else points.push(vertex.clone());
+            (mesh.userData.cakeDrip ? drips : points).push(vertex.clone());
         }
     }
     const bounds = new Box3().setFromPoints(points);
@@ -24,16 +23,25 @@ export function getCakeMessageWalls(caps, parent) {
         const minY = index ? tiers[index - 1].topY : bounds.min.y;
         const height = cap.topY - minY;
         // Sparse models store wall vertices near the bevels, outside the middle half.
-        const middle = points.filter(p => p.y > minY + height * 0.1 && p.y < cap.topY - height * 0.1);
+        const middle = points.filter(p => p.y > minY + height * 0.1 &&
+            p.y < cap.topY - (drips.length ? 0 : height * 0.1));
         const wall = middle.length ? new Box3().setFromPoints(middle) :
             new Box3(new Vector3(cap.minX, minY, cap.minZ), new Vector3(cap.maxX, cap.topY, cap.maxZ));
         const center = wall.getCenter(new Vector3());
-        // Keep the lettering on bare frosting below any overhanging drip.
-        const dripBottom = dripHeights.reduce((bottom, y) =>
-            y > minY + edge && y < bottom ? y : bottom, cap.topY);
+        // Project the icing onto this wall once. The lowest overlapping sample limits each drag.
+        const icing = [];
+        for (const p of drips) {
+            if (p.y <= minY + edge || p.y >= cap.topY - edge + 0.01) continue;
+            const x = p.x - center.x, z = p.z - center.z;
+            if (round) icing.push({ u: Math.atan2(x, z), y: p.y });
+            else if (Math.abs(x) > Math.abs(z)) {
+                icing.push({ face: x > 0 ? "right" : "left", u: x > 0 ? -z : z, y: p.y });
+            } else icing.push({ face: z > 0 ? "front" : "back", u: z > 0 ? x : -x, y: p.y });
+        }
+        icing.sort((a, b) => a.y - b.y);
         return {
             minX: wall.min.x, maxX: wall.max.x, minZ: wall.min.z, maxZ: wall.max.z,
-            minY: minY + edge, maxY: Math.min(cap.topY - edge, dripBottom - 0.01), center, round,
+            minY: minY + edge, maxY: cap.topY - edge, center, round, icing,
             radius: middle.length ? middle.reduce((radius, p) =>
                 Math.max(radius, Math.hypot(p.x - center.x, p.z - center.z)), 0) :
                 Math.max(wall.max.x - wall.min.x, wall.max.z - wall.min.z) / 2,
@@ -41,7 +49,7 @@ export function getCakeMessageWalls(caps, parent) {
     });
 }
 
-export function fitCakeSideGeometry(geometry, wall, face, maxWidth) {
+export function fitCakeSideGeometry(geometry, wall, face, maxWidth, maxHeight = wall.maxY - wall.minY) {
     const positions = geometry.attributes.position;
     if (!originals.has(geometry)) originals.set(geometry, positions.array.slice());
     positions.array.set(originals.get(geometry));
@@ -51,7 +59,7 @@ export function fitCakeSideGeometry(geometry, wall, face, maxWidth) {
     const span = wall.round ? wall.radius * Math.PI * 1.4 :
         face === "left" || face === "right" ? wall.maxZ - wall.minZ : wall.maxX - wall.minX;
     const scale = Math.min(1, Math.min(maxWidth, span - edge * 2) / size.x,
-        (wall.maxY - wall.minY) / size.y);
+        maxHeight / size.y);
     geometry.scale(scale, scale, 1);
     geometry.computeBoundingBox();
     // The back of the extrusion touches the offset surface.
@@ -79,13 +87,23 @@ export function placeCakeSideMessage(wall, box, settings) {
     const span = sideFace ? wall.maxZ - wall.minZ : wall.maxX - wall.minX;
     const travel = Math.max(0, (span - (box.max.x - box.min.x)) / 2 - edge);
     const horizontal = wall.round ? 0 : Math.max(-travel, Math.min(travel, settings.sideX));
-    const y = Math.max(wall.minY - box.min.y, Math.min(wall.maxY - box.max.y,
-        settings.sideY ?? (wall.minY + wall.maxY) / 2));
     const distance = (wall.round ? wall.radius : sideFace ? (wall.maxX - wall.minX) / 2 :
         (wall.maxZ - wall.minZ) / 2) + SIDE_MESSAGE_OFFSET;
+    // The unwrapped Box3 width measures arc length, including across the back seam.
+    const halfWidth = (box.max.x - box.min.x) / 2 + 0.01;
+    const halfAngle = halfWidth / distance;
+    const turn = 2 * Math.PI;
+    const drip = wall.icing?.find(({ u, face }) => {
+        if (!wall.round) return face === settings.face && Math.abs(u - horizontal) <= halfWidth;
+        const delta = u - angle;
+        return Math.abs(delta - turn * Math.round(delta / turn)) <= halfAngle;
+    });
+    const ceiling = drip ? drip.y - 0.01 : wall.maxY;
+    const y = Math.max(wall.minY - box.min.y, Math.min(ceiling - box.max.y,
+        settings.sideY ?? (wall.minY + ceiling) / 2));
     const position = new Vector3(wall.center.x + Math.sin(angle) * distance + Math.cos(angle) * horizontal,
         y, wall.center.z + Math.cos(angle) * distance - Math.sin(angle) * horizontal);
-    return { position, angle, horizontal };
+    return { position, angle, horizontal, maxHeight: ceiling - wall.minY };
 }
 
 export function projectCakeSideDrag(ray, wall, placement) {

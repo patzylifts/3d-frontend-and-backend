@@ -140,6 +140,7 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
     const tierKey = `tier${selectedTierIndex + 1}`;
     const loadedTier = useCakeAsset(form === 3 ? "heart" : tierKey);
     const studio = useCakeEnvironment();
+    const pointerRaycaster = useThree(state => state.raycaster);
     useExteriorTexture(customization);
     const grain = useMemo(() => designStyle === "drip" ? icingGrain() : null, [designStyle]);
     const icingMaterial = useMemo(() => new THREE.MeshPhysicalMaterial({
@@ -175,11 +176,14 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
         if (designStyle !== "drip" || form === 3) return { scene: copy };
         const geometry = createDripGeometry(copy, form === 1, selectedTierIndex + 1);
         const drip = new THREE.Mesh(geometry, icingMaterial);
+        // Skip canvas pointer events, but keep the chocolate cap for placement probes.
+        drip.raycast = (raycaster, hits) => raycaster === pointerRaycaster
+            ? null : THREE.Mesh.prototype.raycast.call(drip, raycaster, hits);
         drip.userData.cakeDrip = true;
         drip.castShadow = drip.receiveShadow = true;
         copy.add(drip);
         return { scene: copy, dripGeometry: geometry };
-    }, [loadedTier, form, designStyle, selectedTierIndex, icingMaterial]);
+    }, [loadedTier, form, designStyle, selectedTierIndex, icingMaterial, pointerRaycaster]);
     useEffect(() => () => dripGeometry?.dispose(), [dripGeometry]);
 
     const [surface, setSurface] = useState(null);

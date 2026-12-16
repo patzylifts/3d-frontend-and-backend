@@ -5,7 +5,7 @@ import { OrbitControls, ContactShadows } from "@react-three/drei";
 import { DndContext, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import { useLocation, useNavigate } from "react-router-dom";
 import * as THREE from "three";
-import { BUTTERFLY_COLORS, CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, FLAVOR_OPTIONS, GIFT_BOX_COLORS, giftBoxColor, INSCRIPTION_COLOR_OPTIONS, isRose, ROSE_COLORS, roseColor, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
+import { BALL_IDS, BUTTERFLY_COLORS, CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, FLAVOR_OPTIONS, GIFT_BOX_COLORS, giftBoxColor, INSCRIPTION_COLOR_OPTIONS, isRose, ROSE_COLORS, roseColor, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
 import { PiButterfly } from "react-icons/pi";
 import { useCart } from "../context/CartContext";
 import CakeModel, { TierLoadingFallback } from "../components/cake/CakeModel";
@@ -502,7 +502,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         candleNumber, setCandleNumber,
         chocolate, setChocolate,
         chocolateCount, setChocolateCount, chocolateLayouts, setChocolateRotation,
-        balls, setBalls,
+        balls, setBalls, ballIds, setBallCount,
         nuts, setNuts,
         cherry, setCherry,
         cherryCount, setCherryCount, cherryLayouts,
@@ -587,7 +587,9 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
             ? cherryLayouts.map((_, index) => ({ ...topping, key: `cherry-${index}`, label: `Cherry ${index + 1}` }))
             : topping.key === "chocolate"
                 ? chocolateLayouts.map((_, index) => ({ ...topping, key: `chocolate-${index}`, label: `Chocolate ${index + 1}` }))
-                : [topping]);
+                : topping.key === "balls"
+                    ? ballIds.map((key, index) => ({ ...topping, key, label: `Balls ${index + 1}`, shortLabel: `B${index + 1}` }))
+                    : [topping]);
     const placementToppings = activeToppings.some((topping) => topping.key === "candle")
         ? activeToppings
         : [TOPPING_OPTIONS.find((topping) => topping.key === "candle"), ...activeToppings];
@@ -1255,6 +1257,16 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                     ))}
                 </div>
 
+                {balls && (
+                    <label className="mt-3 flex items-center justify-between gap-3 text-xs font-semibold text-[#6E473B]">
+                        Decorative balls quantity
+                        <select value={ballIds.length} onChange={event => setBallCount(event.target.value)}
+                            className="h-11 w-16 rounded-lg border border-[#E6CCA2] bg-[#FFFDF9] px-2 text-center text-sm font-bold focus:border-[#C05A11]">
+                            {BALL_IDS.map((id, index) => <option key={id} value={index + 1}>{index + 1}</option>)}
+                        </select>
+                    </label>
+                )}
+
                 {/* ── Candle Style & Number (1-100) ── */}
                 {candle && (
                     <div className="mt-3 p-3 bg-white rounded-xl border border-[#E6CCA2] shadow-sm">
@@ -1372,7 +1384,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                 onToggle={() => toggleSection("placement")}
             >
                 <p className="mb-3 text-xs leading-relaxed text-[#6E473B]">
-                    Only cherries and number candles can be placed on lower ledges. Chocolates, balls, and single candles stay on the top tier.
+                    Cherries, balls, and number candles can be placed on lower ledges. Chocolates and single candles stay on the top tier.
                 </p>
                 {placementToppings.length > 0 ? (
                     <div className="flex flex-col gap-5">

@@ -36,18 +36,26 @@ export default function SideCakeInscription({ text, font, color, messageLayout, 
 
     const apply = useCallback(next => {
         if (!root.current || !wall || !placement.current?.box) return;
-        const seated = placeCakeSideMessage(wall, placement.current.box, next);
+        const { box, fitHeight } = placement.current;
+        const seated = placeCakeSideMessage(wall, box, next);
+        // Only refit oversized text when the local gap changes. Keep the original arc for clearance.
+        const height = Math.min(box.max.y - box.min.y, seated.maxHeight);
+        if (height !== fitHeight) {
+            fitCakeSideGeometry(geometry.current, wall, next.face, maxWidth, height);
+            placement.current.fitHeight = height;
+        }
+        if (height < box.max.y - box.min.y) seated.position.y = wall.minY + height / 2;
         root.current.position.copy(seated.position);
         root.current.rotation.set(0, seated.angle, 0);
         root.current.updateMatrixWorld(true);
         placement.current = { ...placement.current, ...seated, settings: next };
         invalidate();
-    }, [wall, invalidate]);
+    }, [wall, maxWidth, invalidate]);
     const fit = useCallback(value => {
         if (!wall || !value.attributes.position?.count) return;
         const box = fitCakeSideGeometry(value, wall, settings.face, maxWidth);
         geometry.current = value;
-        placement.current = { box };
+        placement.current = { box, fitHeight: box.max.y - box.min.y };
         apply(settings);
     }, [wall, settings.face, settings.angle, settings.sideX, settings.sideY, maxWidth, apply]);
     useEffect(() => { if (geometry.current) fit(geometry.current); }, [fit]);

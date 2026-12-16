@@ -175,6 +175,28 @@ test("tier tabs retain the same scene component identity for the draggable messa
     }
 });
 
+test("decorative balls keep up to five independent placements across saved designs", () => {
+    const builder = createBuilder({ has_balls: true, topping_layout: { balls: { x: 35, y: 50 } } });
+    assert.deepEqual(plain(builder.render().ballIds), ["balls"]);
+    builder.render().setBallCount(6);
+    assert.equal(builder.render().ballIds.length, 5);
+    builder.render().setToppingPosition("balls-4", 65, 90, [0.3, 1, 0.8]);
+    builder.render().setDecorationTransform("balls-4", { spin: 1 });
+    const restored = createBuilder(saveDesign(builder));
+    const state = restored.render();
+    assert.equal(state.ballIds.length, 5);
+    assert.equal(state.toppingLayout.balls.x, 35);
+    assert.deepEqual(plain(state.toppingLayout["balls-4"].position), [0.3, 1, 0.8]);
+    assert.equal(state.decorationTransforms["balls-4"].spin, 1);
+    state.removeDecoration("balls-3");
+    state.removeDecoration("balls-4");
+    assert.equal(restored.render().ballIds.length, 3);
+    state.setBallCount(0);
+    assert.equal(restored.render().ballIds.length, 1);
+    assert.equal(restored.render().decorationTransforms["balls-4"], undefined);
+    assert.equal(restored.render().toppingLayout["balls-4"], undefined);
+});
+
 test("both rose styles retain per-piece colors, sizes and rotation in saved orders", () => {
     const builder = createBuilder();
     for (const [id, defaultColor] of [["flower1", "#F283A6"], ["flower2", "#C81D25"]]) {
