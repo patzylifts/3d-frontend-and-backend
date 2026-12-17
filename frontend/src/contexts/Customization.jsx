@@ -374,14 +374,12 @@ export const CustomizationProvider = (props) => {
     const [icingColor, setIcingColor] = useState(
         () => icingColors.find(c => c.color === initialState?.icing_color) || icingColors[0]
     );
-    const [designStyle, setDesignStyleState] = useState(
-        () => initialState?.shape === "heart"
-            ? initialState?.design_style === "coquette" ? "coquette" : "simple"
-            : initialState?.design_style === "drip" ? "drip" : "simple"
+    const designStyles = form === 3 ? ["simple", "coquette"] : ["simple", "drip", "wafer_paper"];
+    const [designStyle, setDesignStyleState] = useState(() =>
+        designStyles.includes(initialState?.design_style) ? initialState.design_style : "simple"
     );
     const setDesignStyle = (style) => {
-        const allowedStyles = form === 3 ? ["simple", "coquette"] : ["simple", "drip"];
-        if (!allowedStyles.includes(style)) return;
+        if (!designStyles.includes(style)) return;
         setDesignStyleState(style);
     };
     const [cakeTheme, setCakeThemeState] = useState(
@@ -939,6 +937,7 @@ export const CustomizationProvider = (props) => {
                 icingColors,
                 icingColor,
                 setIcingColor,
+                designStyles,
                 designStyle,
                 setDesignStyle,
                 cakeTheme,

@@ -486,7 +486,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         tierColors, customizeCakeColorPerTier, setCustomizeCakeColorPerTier,
         setTierCakeColorOverride, resetTierCakeColors,
         icingColors, icingColor, setIcingColor,
-        designStyle, setDesignStyle,
+        designStyles, designStyle, setDesignStyle,
         cakeTheme, setCakeTheme,
         selectedDecoration, setSelectedDecoration,
         selectedDecorations, setDecorationCount,
@@ -737,16 +737,17 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                 onToggle={() => toggleSection("designStyle")}
             >
                 <div className="flex gap-2">
-                    {(form === 3 ? ["simple", "coquette"] : ["simple", "drip"]).map((style) => (
+                    {designStyles.map((style) => (
                         <button
                             key={style}
                             type="button"
+                            aria-pressed={designStyle === style}
                             className={`flex-1 py-2.5 text-sm font-medium rounded-xl border capitalize ${designStyle === style
                                 ? "bg-[#C05A11] border-[#C05A11] text-white"
                                 : "bg-white border-[#E6CCA2] text-[#6E473B]"}`}
                             onClick={() => setDesignStyle(style)}
                         >
-                            {style}
+                            {style === "wafer_paper" ? "Wafer Paper" : style}
                         </button>
                     ))}
                 </div>

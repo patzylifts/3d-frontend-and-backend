@@ -4,6 +4,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import * as THREE from "three";
 import { createCakeMaterials, loadCakeTexture, prepareCakeUVs } from "./cakeTextures";
 import { createDripGeometry } from "./dripGeometry";
+import WaferPaper from "./WaferPaper";
 import { useCustomization } from "../../contexts/Customization";
 import CakeInscription from "../CakeInscription";
 import { useToppingDragPlacement } from "../ToppingDragControls";
@@ -270,6 +271,8 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
                 scale={selectedTierIndex === 0 ? 1 : 0.9}
                 rotation={selectedTierIndex === 0 ? [0, 0, 0] : [0, Math.PI, 0]}
             />
+            {surface && designStyle === "wafer_paper" && form !== 3 &&
+                <WaferPaper surface={surface} cakeGroupRef={cakeGroupRef} />}
             {surface && <CakeDecorations placement={placement} surface={surface} readOnly={readOnlyToppings} />}
             {surface && <CakeInscription
                 selectedTierIndex={selectedTierIndex}
