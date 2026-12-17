@@ -134,6 +134,67 @@ for (const round of [true, false]) {
     });
 }
 
+function addSign({ placement, group }, id) {
+    const root = new Group();
+    group.add(root);
+    const stake = new Mesh(new BoxGeometry(0.02, 0.4, 0.02));
+    stake.position.set(0.04, 0.2, 0);
+    const letters = new Mesh(new BoxGeometry(0.6, 0.3, 0.04));
+    letters.position.y = 0.55;
+    root.add(stake, letters);
+    const contacts = [];
+    const bounds = getTransformedToppingBox(root, group, contacts);
+    placement.register(id, root, bounds, true, null, contacts);
+    return placement.entries.get(id);
+}
+
+for (const round of [true, false]) {
+    test(`celebration stakes reach the ${round ? "round" : "square"} rim without moving other pieces`, () => {
+        const cake = setup(round, 3);
+        const first = addSign(cake, "birthday_topper1");
+        const start = first.hit.point.clone();
+        const second = addSign(cake, "love_topper");
+        assert.deepEqual(first.hit.point, start);
+        for (const { hit: { point } } of [first, second]) {
+            const r = round ? Math.hypot(point.x + 0.04, point.z) : Math.max(Math.abs(point.x + 0.04), Math.abs(point.z));
+            assert.ok(r > 0.96 && r <= 0.99);
+            assert.ok(Math.abs(point.y - 3) < 1e-6);
+        }
+        assert.ok(Math.abs(start.x - second.hit.point.x) > 0.6 || Math.abs(start.z - second.hit.point.z) > 0.04);
+        // Follow the free side of the rim around the second sign.
+        cake.drag(first, new Vector3(0, 3, round ? 2 : -2));
+        cake.drag(first, new Vector3(4, 3, 0));
+        assert.ok(first.hit.point.x + 0.04 > 0.96 && first.hit.point.x + 0.04 <= 0.99);
+    });
+}
+
+test("a fast topper drag slides along an obstruction without crossing it", () => {
+    const cake = setup(false, 1);
+    cake.add("giftbox", 0.2, 0.5);
+    const sign = addSign(cake, "congrats_topper");
+    cake.drag(sign, new Vector3(0, 1, -0.6));
+    cake.drag(sign, new Vector3(0.25, 1, 0.7));
+    assert.ok(sign.hit.point.z < -0.12 && sign.hit.point.z > -0.2);
+    assert.ok(Math.abs(sign.hit.point.x - 0.25) < 1e-6);
+    cake.drag(sign, new Vector3(0.7, 1, 0.5));
+    cake.drag(sign, new Vector3(0.7, 1, 0.5));
+    assert.ok(sign.hit.point.z > 0.49);
+});
+
+test("a sign cannot rotate its lettering through a decoration even if the final angle is clear", () => {
+    const cake = setup(true, 1);
+    cake.customization.decorationTransforms.giftbox = { contact: [0, 1, 0.3] };
+    cake.add("giftbox", 0.1, 0.5);
+    cake.customization.decorationTransforms.wedding_topper = { contact: [0, 1, 0] };
+    const sign = addSign(cake, "wedding_topper");
+    cake.placement.beginGizmo(sign.id);
+    cake.placement.dragGizmo(sign.id, new Matrix4().makeRotationY(Math.PI));
+    assert.equal(sign.angle, 0);
+    cake.placement.dragGizmo(sign.id, new Matrix4().makeRotationY(0.1));
+    assert.ok(Math.abs(sign.angle - 0.1) < 1e-6);
+    cake.placement.end();
+});
+
 test("a centered rose leaves room for a new topper and cannot be dragged into it", () => {
     const { add, drag, placement } = setup(true, 1);
     const { entry: rose, remove } = add("flower1", 0.48, 0.27);

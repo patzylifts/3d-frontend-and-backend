@@ -65,8 +65,9 @@ export function readSurface(scene, parent, round, tierCount = 1) {
             const a = vertexAt(i), b = vertexAt(i + 1), c = vertexAt(i + 2);
             normal.subVectors(b, a).cross(edge.subVectors(c, a));
             const y = Math.max(a.y, b.y, c.y);
-            if (winding * normal.y > normal.length() * 0.5 && y - Math.min(a.y, b.y, c.y) <= 0.08) {
-                faces.push({ y, area: winding * normal.y / 2, a, b, c });
+            const length = normal.length();
+            if (winding * normal.y > length * 0.5 && y - Math.min(a.y, b.y, c.y) <= 0.08) {
+                faces.push({ y, area: winding * normal.y / 2, a, b, c, supportsStake: winding * normal.y >= length * 0.65 });
             }
         }
     });
@@ -92,6 +93,8 @@ export function readSurface(scene, parent, round, tierCount = 1) {
             candidate.maxZ - candidate.minZ > previous.maxZ - previous.minZ + 0.04)) tiers.push(candidate);
     }
     const surface = tiers[0] || makeSurface([], -Infinity, round, meshes);
+    // Reuse local cap triangles for stake contact checks instead of raycasting every tier.
+    surface.stakeFaces = faces.filter(face => face.supportsStake && Math.abs(face.y - surface.topY) <= 0.08);
     // A rounded cap can be narrower than the wall beside a cherry on the ledge below.
     for (const tier of tiers.slice(1)) {
         const above = wallVertices.filter(v => v.y > tier.topY + TOPPING_PLACEMENT_GAP && v.y <= surface.topY + 0.01);

@@ -445,6 +445,7 @@ export const CustomizationProvider = (props) => {
     const setSelectedDecoration = (decoration) => {
         if (decoration === "giftbox" || decoration === "ball1" || isRose(decoration)) trimCopies(decoration, 0);
         if (OCCASION_TOPPER_IDS.has(decoration) && !OCCASION_TOPPERS_BY_THEME[cakeTheme]?.has(decoration)) return;
+        if (OCCASION_TOPPER_IDS.has(decoration) && TOPPER_DECORATION_IDS.has(decoration)) trimCopies(decoration, 0);
         setSelectedDecorations((previous) => {
             const removing = previous.includes(decoration);
             const next = removing

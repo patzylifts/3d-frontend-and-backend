@@ -1,5 +1,6 @@
-import { Box3, Matrix3, Plane, Raycaster, Vector2, Vector3, Sphere } from "three";
+import { Box3, Matrix3, Plane, Ray, Raycaster, Vector2, Vector3, Sphere } from "three";
 import { getCherryLedgePlanes } from "./toppingDragPlacement.js";
+import { clampStake, measureStake, rimTarget, signCollision, signGap } from "./celebrationTopper.js";
 
 const up = new Vector3(0, 1, 0);
 const gap = 0.002;
@@ -79,6 +80,89 @@ export function createDecorationPlacement(current, store, invalidate) {
         return { point, normal: up };
     }
 
+    function stakeHit(item, point, angle) {
+        const probe = point.clone().setY(surface.topY + 1);
+        const offsets = item.stake.contacts?.map(p => p.clone().applyAxisAngle(up, angle));
+        const ray = new Ray(new Vector3(), new Vector3(0, -1, 0));
+        const intersection = new Vector3();
+        function support() {
+            if (!offsets || !surface.stakeFaces) return contactHit(item.stake, probe, angle, surface, 1);
+            let height = -Infinity;
+            for (const offset of offsets) {
+                const { x, z } = ray.origin.copy(probe).add(offset);
+                let y = -Infinity;
+                for (const { a, b, c } of surface.stakeFaces) {
+                    if (x < Math.min(a.x, b.x, c.x) || x > Math.max(a.x, b.x, c.x) ||
+                        z < Math.min(a.z, b.z, c.z) || z > Math.max(a.z, b.z, c.z)) continue;
+                    if (ray.intersectTriangle(a, b, c, false, intersection) && intersection.y <= surface.topY + 0.01)
+                        y = Math.max(y, intersection.y);
+                }
+                if (y < surface.topY - 0.08) return null;
+                height = Math.max(height, y - offset.y);
+            }
+            return { point: probe.clone().setY(height), normal: up };
+        }
+        let hit = support();
+        if (hit) return hit;
+        // A beveled rim or the heart's cleft can end before the projected outline.
+        let low = 0, high = 1;
+        for (let i = 0; i < 10; i++) {
+            const mid = (low + high) / 2;
+            probe.lerpVectors(center, point, mid).setY(surface.topY + 1);
+            const next = support();
+            if (next) {
+                hit = next;
+                low = mid;
+            } else high = mid;
+        }
+        return hit;
+    }
+
+    function spawnSign(item, preferred, angle) {
+        if (preferred) {
+            const point = clampStake(surface, center, item.stake, new Vector3(...preferred), angle);
+            if (trySeat(item, stakeHit(item, point, angle), angle)) return true;
+        }
+        // Search outwards in both directions, never displacing a neighboring decoration.
+        const origin = center.clone().sub(item.stake.offset.clone().applyAxisAngle(up, angle));
+        for (let i = 0; i < 360; i++) {
+            const fraction = (i % 2 ? 1 : -1) * Math.ceil(i / 2) / 360;
+            const target = rimTarget(surface, fraction).add(origin);
+            const point = clampStake(surface, center, item.stake, target, angle, true);
+            if (!blocked(item, point, angle) && trySeat(item, stakeHit(item, point, angle), angle)) return true;
+        }
+        return false;
+    }
+
+    function moveSign(item, target, angle) {
+        const start = item.hit.point;
+        const turn = Math.atan2(Math.sin(angle - item.angle), Math.cos(angle - item.angle));
+        // Bound the arc traveled by the outermost letter between rotation checks.
+        const steps = Math.ceil(Math.abs(turn) * item.margin / signGap);
+        for (let i = 1; i < steps; i++) {
+            const yaw = item.angle + turn * i / steps;
+            if (blocked(item, clampStake(surface, center, item.stake, start, yaw), yaw)) return false;
+        }
+        const point = start.clone();
+        let hit = stakeHit(item, clampStake(surface, center, item.stake, target, angle), angle);
+        // Stop at first contact and slide the remaining movement along the obstacle.
+        for (let pass = 0; hit && pass < 4; pass++) {
+            const goal = hit.point;
+            const motion = goal.clone().sub(point).setY(0);
+            let first = null;
+            for (const other of entries.values()) {
+                const collision = overlaps(item, point, angle, other, 1, motion);
+                if (collision && (!first || collision.entry < first.entry)) first = collision;
+            }
+            if (!first) return trySeat(item, hit, angle);
+            if (!first.normal) return false;
+            point.addScaledVector(motion, Math.max(0, first.entry - 1e-6));
+            goal.addScaledVector(first.normal, -goal.clone().sub(point).dot(first.normal));
+            hit = stakeHit(item, clampStake(surface, center, item.stake, goal, angle), angle);
+        }
+        return trySeat(item, stakeHit(item, point, angle), angle);
+    }
+
     function topHit(requested, item, angle, searching) {
         const scale = item.sizeScale;
         const margin = item.margin * scale;
@@ -153,12 +237,15 @@ export function createDecorationPlacement(current, store, invalidate) {
 
     // Test horizontal projections on both boxes' axes. A stem's height
     // affects vertical clearance, never the spacing between adjacent flowers.
-    function overlaps(item, point, angle, other, scale = 1) {
+    function overlaps(item, point, angle, other, scale = 1, motion) {
         if (other === item || !other.hit) return false;
         const { point: p, scale: s = 1 } = other.hit;
         const first = item.upright && point.y < surface.topY - 0.08 ? item.upright : item;
         const second = other.hit.upright ? other.upright : other;
         if (point.y > p.y + second.height * s + gap || p.y > point.y + first.height * scale + gap) return false;
+        if (item.stake || other.stake?.contacts?.length) {
+            return signCollision(first, point, angle, second, p, other.angle, motion, scale, s);
+        }
         const dx = point.x - p.x, dz = point.z - p.z;
         const reach = first.margin * scale + second.margin * s + gap;
         if (dx * dx + dz * dz >= reach * reach) return false;
@@ -349,9 +436,10 @@ export function createDecorationPlacement(current, store, invalidate) {
             const point = new Vector3().setFromMatrixPosition(local);
             const angle = Math.atan2(local.elements[8], local.elements[10]);
             // Ignore scale and vertical/tilt input. The actual cake cap owns Y.
-            const hit = surfaceHit(drag.item, point, angle);
+            const moved = drag.item.stake ? moveSign(drag.item, point, angle)
+                : place(drag.item, surfaceHit(drag.item, point, angle), angle);
             // TransformControls mutates the attached root before validation.
-            if (!place(drag.item, hit, angle)) trySeat(drag.item, drag.item.hit, drag.item.angle);
+            if (!moved) trySeat(drag.item, drag.item.hit, drag.item.angle);
         },
         register(id, root, bounds, topOnly, layout, contacts, upright) {
             const { customization } = current();
@@ -366,11 +454,14 @@ export function createDecorationPlacement(current, store, invalidate) {
                 ...dimensions(bounds, contacts, round), fitLedge: fitToLedge.has(asset),
                 upright: upright && { ...upright, ...dimensions(upright.bounds, upright.contacts) },
                 asset, resizable, sizeScale: resizable ? sizeScale(saved?.size, asset) : 1 };
+            item.stake = measureStake(item);
             entries.set(id, item);
             root.visible = false;
             const angle = saved?.spin || 0;
-            const hit = surfaceHit(item, point, angle);
-            if (place(item, hit, angle, true) || makeRoomForTopper(item, hit, angle)) save(item);
+            const hit = !item.stake && surfaceHit(item, point, angle);
+            const placed = item.stake ? spawnSign(item, preferred, angle)
+                : place(item, hit, angle, true) || makeRoomForTopper(item, hit, angle);
+            if (placed) save(item);
             else current().onNoSpace(id);
             return () => {
                 if (drag?.item === item) finish(true);
@@ -413,7 +504,8 @@ export function createDecorationPlacement(current, store, invalidate) {
             const hit = pointerHit(event, item.topOnly);
             if (!hit) return;
             if (offset) hit.point.add(offset);
-            place(item, surfaceHit(item, hit.point, angle), angle);
+            if (item.stake) moveSign(item, hit.point, angle);
+            else place(item, surfaceHit(item, hit.point, angle), angle);
             if (item.layout) store?.publish(item.id, coordinates(item));
         },
         pointerUp(event) {

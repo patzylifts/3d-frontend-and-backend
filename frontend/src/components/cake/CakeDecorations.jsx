@@ -203,7 +203,9 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
         <group ref={root} name={id} dispose={null}
             onPointerDown={readOnly ? undefined : (event) => {
                 if (event.isPrimary === false || (event.button !== 0 && event.pointerType !== "touch")) return;
-                if (asset === "ball1" || asset === "balls") return placement.pointerDown(id, event);
+                if (asset === "ball1" || asset === "balls" || placement.entries?.get(id)?.stake) {
+                    return placement.pointerDown(id, event);
+                }
                 event.stopPropagation();
                 setActiveDecoration(id);
             }}>
