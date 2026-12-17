@@ -764,73 +764,77 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         hershey_kisses: Candy, ribbon: Ribbon, oreo: Cookie, flower1: Flower2,
                         flower2: Flower2, butterfly: PiButterfly, ball1: Circle,
                     };
-                    return (
-                        <div className="grid grid-cols-2 gap-2 mb-3">
-                            {allDecorations
-                                .filter(({ id }) => {
-                                    const addon = (addonPrices || []).find((item) => item.key === id);
-                                    return !addon || addon.active !== false;
-                                })
-                                .map(({ id, label, Icon = icons[id] }) => {
-                                const isOn = (selectedDecorations || []).includes(id);
-                                return (
-                                    <button
-                                        key={id}
-                                        type="button"
-                                        className={`flex min-w-0 flex-wrap justify-between items-center gap-1 px-2 py-2.5 text-xs font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 ${isOn
-                                            ? "bg-[#C05A11]/10 border-[#C05A11] text-[#A84E0E] font-semibold shadow-inner"
-                                            : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FFFDF9]"
-                                            }`}
-                                        onPointerDown={() => { if (!isOn) preloadCakeAsset(id); }}
-                                        onClick={() => setSelectedDecoration(id)}
-                                        aria-pressed={isOn}
-                                    >
-                                        <span className="flex items-center gap-1.5"><Icon className="w-3.5 h-3.5" /> {label}</span>
-                                        <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider ${isOn ? "bg-[#C05A11] text-white" : "bg-[#E6CCA2] text-[#6E473B]"}`}>
-                                            {loadingDecorations.some(key => key.split("-")[0] === id)
-                                                ? <span className="inline-flex items-center gap-1"><LoaderCircle className="w-3 h-3 animate-spin" /> Loading</span>
-                                                : isOn ? "ON" : "OFF"}
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                        </div>
+                    const groups = [
+                        ["Celebration Toppers", themeDecorations.map(({ id }) => id)],
+                        ["Flowers & Nature", ["flower1", "flower2", "cute_flower", "ginko_leaf", "butterfly"]],
+                        ["Candles & Accents", ["candle", "giftbox", "ribbon", "mini_liquor", "ball1", "balls"]],
+                        ["Chocolates & Toppings", ["chocolate", "hershey_kisses", "oreo", "cherry", "nuts", "sprinkles"]],
+                    ];
+                    const cards = new Map();
+                    const renderToggle = ({ id, label, Icon, isOn, onClick, onPointerDown }) => (
+                        <button
+                            key={id}
+                            type="button"
+                            className={`flex items-center justify-between gap-2 min-h-[54px] h-full w-full min-w-0 px-3 py-2 max-[420px]:gap-1 max-[420px]:px-1.5 text-xs font-medium rounded-xl border transition duration-200 cursor-pointer focus:outline-none active:scale-95 ${isOn
+                                ? "bg-[#C05A11]/10 border-[#C05A11] text-[#A84E0E] font-semibold shadow-inner"
+                                : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FFFDF9]"
+                                }`}
+                            onPointerDown={onPointerDown}
+                            onClick={onClick}
+                            aria-pressed={isOn}
+                        >
+                            <span className="flex items-center gap-2 min-w-0 flex-1 max-[420px]:gap-1">
+                                <Icon className="w-3.5 h-3.5 shrink-0" />
+                                <span className={`min-w-0 text-left ${id === "happy_anniv_topper" ? "text-[11px] leading-3 tracking-tight" : "text-xs leading-tight"}`}>{label}</span>
+                            </span>
+                            <span className={`inline-flex items-center justify-center shrink-0 whitespace-nowrap w-8 max-[420px]:w-7 h-5 rounded text-[10px] uppercase font-bold tracking-wider ${isOn ? "bg-[#C05A11] text-white" : "bg-[#E6CCA2] text-[#6E473B]"}`}>
+                                {loadingDecorations.some(key => key.split("-")[0] === id)
+                                    ? <LoaderCircle className="w-3 h-3 animate-spin" aria-label="Loading" />
+                                    : isOn ? "ON" : "OFF"}
+                            </span>
+                        </button>
                     );
-                })()}
-                <div className="grid grid-cols-2 gap-2">
-                    {[
+
+                    for (const { id, label, Icon = icons[id] } of allDecorations) {
+                        const addon = (addonPrices || []).find((item) => item.key === id);
+                        if (addon?.active === false) continue;
+                        const isOn = (selectedDecorations || []).includes(id);
+                        cards.set(id, renderToggle({
+                            id, label, Icon, isOn,
+                            onPointerDown: () => { if (!isOn) preloadCakeAsset(id); },
+                            onClick: () => setSelectedDecoration(id),
+                        }));
+                    }
+                    for (const { label, Icon, value, set } of [
                         { label: "Candle", Icon: Flame, value: candle, set: setCandle },
                         { label: "Chocolate", Icon: Cookie, value: chocolate, set: setChocolate },
                         { label: "Balls", Icon: Sparkles, value: balls, set: setBalls },
                         { label: "Nuts", Icon: Wheat, value: nuts, set: setNuts },
                         { label: "Cherry", Icon: Cherry, value: cherry, set: setCherry },
                         { label: "Sprinkles", Icon: Sparkles, value: sprinkles, set: setSprinkles },
-                    ].map(({ label, Icon, value, set }) => (
-                        <button
-                            key={label}
-                            type="button"
-                            className={`flex min-w-0 flex-wrap justify-between items-center gap-1 px-2 py-2.5 text-xs font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 ${value
-                                ? "bg-[#C05A11]/10 border-[#C05A11] text-[#A84E0E] font-semibold shadow-inner"
-                                : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FFFDF9]"
-                                }`}
-                            aria-pressed={value}
-                            onClick={() => {
-                                const key = label.toLowerCase();
+                    ]) {
+                        const key = label.toLowerCase();
+                        cards.set(key, renderToggle({
+                            id: key, label, Icon, isOn: value,
+                            onClick: () => {
                                 const id = key === "cherry" || key === "chocolate" ? `${key}-0` : key;
                                 set(!value);
                                 if (!value) setActiveDecoration(id);
                                 else if (activeDecoration?.split("-")[0] === key) setActiveDecoration(null);
-                            }}
-                        >
-                            <span className="flex items-center gap-1.5"><Icon className="w-3.5 h-3.5" /> {label}</span>
-                            <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider ${value ? "bg-[#C05A11] text-white" : "bg-[#E6CCA2] text-[#6E473B]"}`}>
-                                {loadingDecorations.some((id) => id.split("-")[0] === label.toLowerCase())
-                                    ? <LoaderCircle className="w-3 h-3 animate-spin" aria-label="Loading" />
-                                    : value ? "ON" : "OFF"}
-                            </span>
-                        </button>
-                    ))}
-                </div>
+                            },
+                        }));
+                    }
+
+                    return groups.map(([heading, ids]) => {
+                        const items = ids.map(id => cards.get(id)).filter(Boolean);
+                        return items.length > 0 && (
+                            <div key={heading} className="mt-3 first:mt-0">
+                                <h4 className="text-[11px] font-semibold tracking-wide uppercase text-[#A05A2C] mb-1.5">{heading}</h4>
+                                <div className="grid grid-cols-2 gap-2.5 items-stretch">{items}</div>
+                            </div>
+                        );
+                    });
+                })()}
 
                 <CustomizedDecorations options={allDecorations} />
             </ConfiguratorSection>
