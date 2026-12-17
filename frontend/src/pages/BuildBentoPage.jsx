@@ -1,23 +1,22 @@
 // src/pages/BuildBentoPage.jsx
-import { useRef, Suspense, useState, useEffect, Component } from "react";
-import { Canvas } from "@react-three/fiber";
+import { useRef, Suspense, useState, useEffect, useLayoutEffect, Component } from "react";
+import { Canvas, useThree } from "@react-three/fiber";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { OrbitControls, ContactShadows } from "@react-three/drei";
-import { DndContext, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
+import CustomizedDecorations from "../components/cake/CustomizedDecorations";
 import { useLocation, useNavigate } from "react-router-dom";
 import * as THREE from "three";
-import { BALL_IDS, BUTTERFLY_COLORS, CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, FLAVOR_OPTIONS, GIFT_BOX_COLORS, giftBoxColor, INSCRIPTION_COLOR_OPTIONS, isRose, ROSE_COLORS, roseColor, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../contexts/Customization";
+import { CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, FLAVOR_OPTIONS, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, useCustomization } from "../contexts/Customization";
 import { PiButterfly } from "react-icons/pi";
 import { useCart } from "../context/CartContext";
 import CakeModel, { TierLoadingFallback } from "../components/cake/CakeModel";
-import { clearCakeAsset, preloadCakeAsset } from "../components/cake/cakeAssets";
+import { cakeBaseId, clearCakeAsset, preloadCakeAsset } from "../components/cake/cakeAssets";
 import { CAKE_TEXTURES, loadCakeMap } from "../components/cake/cakeTextures";
-import { TIER_TOP_RADIUS } from "../components/cake/tierConfig";
 import CakeCompass from "../components/CakeCompass";
 import CakePreviewCapture from "../components/CakePreviewCapture";
 import { MAX_CAKE_MESSAGE_LENGTH } from "../utils/cakeMessage";
-import { normalizeChocolateRotation } from "../utils/chocolateRotation";
 import { createCakeCustomization } from "../utils/cakeCustomization";
-import { ToppingDragIndicator, ToppingDragProvider, useToppingDragMarker, useToppingDragStore } from "../components/ToppingDragControls";
+import { ToppingDragIndicator, ToppingDragProvider, useToppingDragStore } from "../components/ToppingDragControls";
 import {
     Cake,
     Circle,
@@ -27,7 +26,6 @@ import {
     Sparkles,
     Wheat,
     Cherry,
-    Hash,
     Dices,
     ShoppingCart,
     CheckCircle2,
@@ -74,94 +72,6 @@ function TexturePreview({ id, url }) {
         className="h-20 w-full [&>img]:size-full [&>img]:object-cover" />;
 }
 
-const clampToppingToBoard = (x, y, form, markerDiameter, width, height) => {
-    // Failsafe para sa tamang numbers
-    const safeX = Number.isFinite(Number(x)) ? Number(x) : 50;
-    const safeY = Number.isFinite(Number(y)) ? Number(y) : 50;
-
-    let finalX = safeX;
-    let finalY = safeY;
-
-    // Kapag nag-load ang component at 0 pa ang width/height
-    if (!width || !height) {
-        if (form === 1) { // Round Cake
-            const dx = safeX - 50;
-            const dy = safeY - 50;
-            const dist = Math.hypot(dx, dy);
-            // Limit distance to 40% from center safely
-            if (dist > 40 && dist > 0) {
-                finalX = 50 + (dx / dist) * 40;
-                finalY = 50 + (dy / dist) * 40;
-            }
-        } else { // Rectangle Cake
-            finalX = Math.max(10, Math.min(90, safeX));
-            finalY = Math.max(10, Math.min(90, safeY));
-        }
-    } else {
-        // Normal na clamping logic kapag nakuha na ang exact DOM dimensions
-        const marginPx = (markerDiameter / 2) + 8; // Exact safety gap
-        const marginPctX = (marginPx / width) * 100;
-        const marginPctY = (marginPx / height) * 100;
-
-        if (form === 1) {
-            const maxRadiusX = Math.max(5, 50 - marginPctX);
-            const maxRadiusY = Math.max(5, 50 - marginPctY);
-            const dx = safeX - 50;
-            const dy = safeY - 50;
-
-            // Normalized distance computation
-            const dist = Math.hypot(dx / maxRadiusX, dy / maxRadiusY);
-
-            // FIX: Dito nangyari ang bug. Tinanggal na natin ang pag-multiply 
-            // ulit sa maxRadius kaya hinding hindi na ito tatalon pa-labas.
-            if (dist > 1 && dist > 0) {
-                finalX = 50 + (dx / dist);
-                finalY = 50 + (dy / dist);
-            }
-        } else {
-            const cornerRadius = Math.min(16, width / 2, height / 2);
-            const safeCornerRadius = Math.max(0, cornerRadius - marginPx);
-            const cornerStart = marginPx + safeCornerRadius;
-
-            let boundedX = Math.max(marginPctX, Math.min(100 - marginPctX, safeX));
-            let boundedY = Math.max(marginPctY, Math.min(100 - marginPctY, safeY));
-
-            const pixelX = (boundedX / 100) * width;
-            const pixelY = (boundedY / 100) * height;
-            const isLeftCorner = pixelX < cornerStart;
-            const isRightCorner = pixelX > width - cornerStart;
-            const isTopCorner = pixelY < cornerStart;
-            const isBottomCorner = pixelY > height - cornerStart;
-
-            if ((isLeftCorner || isRightCorner) && (isTopCorner || isBottomCorner)) {
-                const centerX = isLeftCorner ? cornerRadius : width - cornerRadius;
-                const centerY = isTopCorner ? cornerRadius : height - cornerRadius;
-                const dx = pixelX - centerX;
-                const dy = pixelY - centerY;
-                const distance = Math.hypot(dx, dy);
-
-                if (distance > safeCornerRadius && safeCornerRadius > 0) {
-                    const directionX = distance > 0 ? dx / distance : (isLeftCorner ? -1 : 1) / Math.SQRT2;
-                    const directionY = distance > 0 ? dy / distance : (isTopCorner ? -1 : 1) / Math.SQRT2;
-                    boundedX = ((centerX + directionX * safeCornerRadius) / width) * 100;
-                    boundedY = ((centerY + directionY * safeCornerRadius) / height) * 100;
-                }
-            }
-            finalX = Math.max(marginPctX, Math.min(100 - marginPctX, boundedX));
-            finalY = Math.max(marginPctY, Math.min(100 - marginPctY, boundedY));
-        }
-    }
-
-    // Ultimate Guardrail: I-force ang X at Y na laging may valid number (0 hanggang 100)
-    // para imposible nang mawala ang indicator sa screen.
-    if (Number.isNaN(finalX)) finalX = 50;
-    if (Number.isNaN(finalY)) finalY = 50;
-
-    return [
-        Math.max(0, Math.min(100, finalX)),
-        Math.max(0, Math.min(100, finalY))
-    ];
-};
 // ────────── Error Boundary ──────────────
 class CanvasErrorBoundary extends Component {
     constructor(props) {
@@ -199,13 +109,34 @@ class CanvasErrorBoundary extends Component {
 
 // ────────── RealisticLighting ───────────────
 export function RealisticLighting() {
+    // Keep the reflection map alive when a tier suspends to load a new model.
+    const { scene: studio, gl } = useThree();
+    useLayoutEffect(() => {
+        if (studio.environment) return;
+        const room = new RoomEnvironment();
+        // Keep the large front softbox off the compass axes and opposite the key.
+        room.rotation.y = -1.1;
+        const generator = new THREE.PMREMGenerator(gl);
+        const environment = generator.fromScene(room, 0.12, 0.1, 100, { size: 64 });
+        room.dispose();
+        generator.dispose();
+        const intensity = studio.environmentIntensity;
+        studio.environment = environment.texture;
+        studio.environmentIntensity = 0.4;
+        return () => {
+            studio.environment = null;
+            studio.environmentIntensity = intensity;
+            environment.dispose();
+        };
+    }, [gl, studio]);
     return (
         <>
-            <hemisphereLight intensity={0.85} color="#fffaf2" groundColor="#c8956c" />
+            <ambientLight intensity={0.27} />
+            <hemisphereLight intensity={0.32} color="#fffaf2" groundColor="#c8956c" />
             <directionalLight
-                position={[4, 7, 5]}
-                intensity={2.1}
-                color="#fff5e8"
+                position={[5, 8, 4.25]}
+                intensity={0.9}
+                color="#FFF6EB"
                 castShadow
                 shadow-mapSize-width={2048}
                 shadow-mapSize-height={2048}
@@ -219,226 +150,9 @@ export function RealisticLighting() {
                 shadow-camera-top={3}
                 shadow-camera-bottom={-3}
             />
-            <directionalLight position={[-5, 3, 2]} intensity={0.85} color="#e8f0ff" />
+            <directionalLight position={[-3, 2, -6]} intensity={0.35} color="#e8f0ff" />
+            <directionalLight position={[3, 2, -5]} intensity={0.4} color="#fff6eb" />
         </>
-    );
-}
-
-// ──────── DraggableTopping ────────
-function DraggableTopping({ topping, layout, isEnabled = true, form, boardWidth, boardHeight }) {
-    const livePosition = useToppingDragMarker(topping.key);
-    const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
-        id: topping.key,
-    });
-
-    const safeX = Number.isFinite(layout?.x) ? layout.x : 50;
-    const safeY = Number.isFinite(layout?.y) ? layout.y : 50;
-    const sizeStr = topping.key.startsWith("cherry-") ? "small" : (layout?.size || "medium").toLowerCase();
-    const markerDiameter = { small: 22, medium: 28, large: 36 }[sizeStr] ?? 28;
-
-    let displayX = livePosition?.x ?? safeX;
-    let displayY = livePosition?.y ?? safeY;
-
-    if (!livePosition && transform && boardWidth > 0 && boardHeight > 0) {
-        const tentativeX = safeX + (transform.x / boardWidth) * 100;
-        const tentativeY = safeY + (transform.y / boardHeight) * 100;
-        [displayX, displayY] = clampToppingToBoard(
-            tentativeX,
-            tentativeY,
-            form,
-            markerDiameter,
-            boardWidth,
-            boardHeight
-        );
-    }
-
-    const shortLabelText = topping?.shortLabel || topping?.label?.[0] || "";
-
-    return (
-        <button
-            ref={setNodeRef}
-            type="button"
-            className={`topping-marker topping-marker--${sizeStr} ${isDragging ? "topping-marker--dragging" : ""} ${isEnabled ? "" : "opacity-50"}`}
-            style={{
-                left: `${displayX}%`,
-                top: `${displayY}%`,
-                backgroundColor: topping?.color || "#FFD700",
-                transform: "translate(-50%, -50%)",
-            }}
-            aria-label={`Move ${topping?.label || "topping"}`}
-            {...listeners}
-            {...attributes}
-        >
-            {shortLabelText}
-        </button>
-    );
-}
-
-// ────── ToppingPlacementBoard ──────
-function ToppingPlacementBoard({ form, selectedTierIndex, activeToppings, toppingLayout, cherryLayouts, candleEnabled, onMove }) {
-    const dragStore = useToppingDragStore();
-    const dragStartLayout = useRef(null);
-    const boardRef = useRef(null);
-    const [boardDimensions, setBoardDimensions] = useState({ width: 0, height: 0 });
-    const { setNodeRef } = useDroppable({ id: "cake-placement" });
-    const sensors = useSensors(
-        useSensor(MouseSensor, {
-            activationConstraint: { distance: 4 },
-        }),
-        useSensor(TouchSensor, {
-            activationConstraint: { delay: 100, tolerance: 8 },
-        }),
-    );
-
-    const setBoardNode = (node) => {
-        boardRef.current = node;
-        setNodeRef(node);
-        if (node) {
-            const w = node.clientWidth;
-            const h = node.clientHeight;
-            if (w && h) {
-                setBoardDimensions((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
-            }
-        }
-    };
-
-    useEffect(() => {
-        const board = boardRef.current;
-        if (!board || typeof ResizeObserver === "undefined") return;
-
-        const clampActiveToppings = () => {
-            const width = board.clientWidth;
-            const height = board.clientHeight;
-            if (!width || !height) return;
-
-            setBoardDimensions((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
-
-            activeToppings.forEach((topping) => {
-                // Geometry validation owns the positions of individually placed
-                // meshes. Pixel-sized marker margins must not move them again.
-                if (dragStore.controller?.entries.has(topping.key)) return;
-                const layout = topping.key.startsWith("cherry-")
-                    ? cherryLayouts[Number.parseInt(topping.key.slice("cherry-".length), 10)]
-                    : toppingLayout[topping.key];
-                if (!layout) return;
-
-                const markerDiameter = topping.key.startsWith("cherry-") ? 22 : { small: 22, medium: 28, large: 36 }[layout.size] ?? 28;
-                // Treat an already-corrupted (non-finite) stored value as
-                // needing correction too, using the board center as the
-                // starting point to clamp from.
-                const safeCurrentX = Number.isFinite(layout.x) ? layout.x : 50;
-                const safeCurrentY = Number.isFinite(layout.y) ? layout.y : 50;
-                const [nextX, nextY] = clampToppingToBoard(
-                    safeCurrentX,
-                    safeCurrentY,
-                    form,
-                    markerDiameter,
-                    width,
-                    height
-                );
-
-                if (
-                    Number.isFinite(nextX) &&
-                    Number.isFinite(nextY) &&
-                    (!Number.isFinite(layout.x) ||
-                        !Number.isFinite(layout.y) ||
-                        Math.abs(nextX - layout.x) > 0.01 ||
-                        Math.abs(nextY - layout.y) > 0.01)
-                ) {
-                    onMove(topping.key, nextX, nextY);
-                }
-            });
-        };
-
-        const observer = new ResizeObserver(clampActiveToppings);
-        observer.observe(board);
-        clampActiveToppings();
-
-        // Belt-and-suspenders: re-run once more after the browser has
-        // actually painted, in case clientWidth/clientHeight was still 0 on
-        // the very first pass (e.g. right when this accordion section opens
-        // or when switching to a smaller tier). ResizeObserver doesn't
-        // always fire a second time if the size settles immediately.
-        const raf = requestAnimationFrame(clampActiveToppings);
-
-        return () => {
-            observer.disconnect();
-            cancelAnimationFrame(raf);
-        };
-    }, [activeToppings, form, toppingLayout, cherryLayouts, onMove, selectedTierIndex, dragStore]);
-
-    const handleDragStart = ({ active }) => {
-        const key = active.id;
-        dragStartLayout.current = key.startsWith("cherry-")
-            ? cherryLayouts[Number.parseInt(key.slice("cherry-".length), 10)]
-            : toppingLayout[key];
-    };
-
-    const handleDragMove = ({ active, delta }) => {
-        const start = dragStartLayout.current;
-        const board = boardRef.current;
-        if (!start || !board?.clientWidth || !board.clientHeight) return false;
-        return dragStore.controller?.moveMarker(active.id,
-            start.x + (delta.x / board.clientWidth) * 100,
-            start.y + (delta.y / board.clientHeight) * 100);
-    };
-
-    const handleDragEnd = ({ active, delta }) => {
-        if (handleDragMove({ active, delta })) {
-            dragStore.controller.end();
-            dragStartLayout.current = null;
-            return;
-        }
-        const key = active?.id;
-        if (!key || !boardRef.current) return;
-
-        const currentLayout = key.startsWith("cherry-")
-            ? cherryLayouts[Number.parseInt(key.slice("cherry-".length), 10)]
-            : toppingLayout[key];
-
-        if (!currentLayout) return;
-
-        const width = boardRef.current.clientWidth;
-        const height = boardRef.current.clientHeight;
-        const markerDiameter = { small: 22, medium: 28, large: 36 }[currentLayout.size] ?? 28;
-        const [nextX, nextY] = clampToppingToBoard(
-            currentLayout.x + (delta.x / width) * 100,
-            currentLayout.y + (delta.y / height) * 100,
-            form,
-            markerDiameter,
-            width,
-            height
-        );
-
-        onMove(key, nextX, nextY);
-    };
-
-    const tierScale = TIER_TOP_RADIUS[selectedTierIndex] ?? TIER_TOP_RADIUS[0];
-
-    return (
-        <DndContext sensors={sensors} onDragStart={handleDragStart} onDragMove={handleDragMove} onDragEnd={handleDragEnd} onDragCancel={() => { dragStore.controller?.cancel(); dragStartLayout.current = null; }}>
-            <div className="topping-board">
-                <div
-                    ref={setBoardNode}
-                    className={`topping-board__cake ${form === 1 ? "topping-board--round" : "topping-board--rectangle"}`}
-                    style={{ width: `${tierScale * 100}%`, height: `${tierScale * 100}%` }}
-                >
-                    {activeToppings.map((topping) => (
-                        <DraggableTopping
-                            key={topping.key}
-                            topping={topping}
-                            form={form}
-                            boardWidth={boardDimensions.width}
-                            boardHeight={boardDimensions.height}
-                            isEnabled={topping.key !== "candle" || candleEnabled}
-                            layout={topping.key.startsWith("cherry-")
-                                ? cherryLayouts[Number.parseInt(topping.key.slice("cherry-".length), 10)]
-                                : toppingLayout[topping.key]}
-                        />
-                    ))}
-                </div>
-            </div>
-        </DndContext>
     );
 }
 
@@ -488,33 +202,21 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         icingColors, icingColor, setIcingColor,
         designStyles, designStyle, setDesignStyle,
         cakeTheme, setCakeTheme,
-        selectedDecoration, setSelectedDecoration,
-        selectedDecorations, setDecorationCount,
-        butterflyColors, setButterflyColor,
-        decorationTransforms, setDecorationTransform,
+        setSelectedDecoration, selectedDecorations,
         loadingDecorations,
         activeDecoration, setActiveDecoration,
-        decorationMetals, setDecorationMetal,
         form, setForm,
         candle, setCandle,
-        candleMode, setCandleMode,
-        candleMetal, setCandleColor,
-        candleNumber, setCandleNumber,
         chocolate, setChocolate,
-        chocolateCount, setChocolateCount, chocolateLayouts, setChocolateRotation,
-        balls, setBalls, ballIds, setBallCount,
+        balls, setBalls,
         nuts, setNuts,
         cherry, setCherry,
-        cherryCount, setCherryCount, cherryLayouts,
         sprinkles, setSprinkles,
         generateRandomCake,
         calculatePrice,
         pricingLoading,
         pricingError,
         addonPrices,
-        toppingLayout,
-        setToppingPosition,
-        setToppingSize,
         selectedTierFlavors,
         setTierLayerFlavor,
         resetTierFlavorOverrides,
@@ -538,6 +240,11 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
     const [errorMessage, setErrorMessage] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [openSection, setOpenSection] = useState("tier");
+    const previousPiece = useRef(activeDecoration);
+    useEffect(() => {
+        if (activeDecoration && previousPiece.current !== activeDecoration) setOpenSection("decorations");
+        previousPiece.current = activeDecoration;
+    }, [activeDecoration]);
     const [openTierColorPicker, setOpenTierColorPicker] = useState(null);
     const tierColorPickerRef = useRef(null);
     useEffect(() => {
@@ -575,24 +282,20 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         setForm(newForm);
         if (newForm === 3) setSelectedTierIndex(0);
     };
-    const placementLayout = {
-        ...toppingLayout,
-        ...Object.fromEntries(chocolateLayouts.map((layout, index) => [`chocolate-${index}`, layout])),
-    };
-    const toppingEnabled = { candle, chocolate, balls, nuts, cherry, sprinkles };
-    const activeToppings = TOPPING_OPTIONS
-        .filter((topping) => toppingEnabled[topping.key])
-        .filter((topping) => topping.key !== "nuts" && topping.key !== "sprinkles")
-        .flatMap((topping) => topping.key === "cherry"
-            ? cherryLayouts.map((_, index) => ({ ...topping, key: `cherry-${index}`, label: `Cherry ${index + 1}` }))
-            : topping.key === "chocolate"
-                ? chocolateLayouts.map((_, index) => ({ ...topping, key: `chocolate-${index}`, label: `Chocolate ${index + 1}` }))
-                : topping.key === "balls"
-                    ? ballIds.map((key, index) => ({ ...topping, key, label: `Balls ${index + 1}`, shortLabel: `B${index + 1}` }))
-                    : [topping]);
-    const placementToppings = activeToppings.some((topping) => topping.key === "candle")
-        ? activeToppings
-        : [TOPPING_OPTIONS.find((topping) => topping.key === "candle"), ...activeToppings];
+    const themeDecorations = cakeTheme === "birthday"
+        ? [
+            { id: "birthday_topper1", label: "Birthday Topper 1", Icon: PartyPopper },
+            { id: "birthday_topper2", label: "Birthday Topper 2", Icon: PartyPopper },
+        ]
+        : cakeTheme === "wedding"
+            ? [
+                { id: "figurine", label: "Figurine", Icon: Crown },
+                { id: "wedding_topper", label: "Wedding Topper", Icon: Heart },
+                { id: "happy_anniv_topper", label: "Happy Anniversary Topper", Icon: Heart },
+                { id: "love_topper", label: "Love Topper", Icon: Heart },
+            ]
+            : [{ id: "congrats_topper", label: "Congrats Topper", Icon: Sparkles }];
+    const allDecorations = [...themeDecorations, ...DECORATION_OPTIONS];
     const activeTierLabels = TIER_FLAVOR_LABELS[selectedTierIndex + 1] || TIER_FLAVOR_LABELS[1];
 
     const handleAddToCart = async () => {
@@ -678,6 +381,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                             ? "bg-[#C05A11] border-[#C05A11] text-white font-semibold shadow-md shadow-[#C05A11]/20"
                             : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FDF6E2]"
                             }`}
+                        onPointerDown={() => preloadCakeAsset("heart")}
                         onClick={() => handleShapeChange(3)}
                     >
                         <Heart className="w-4 h-4" /> Heart
@@ -702,6 +406,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         <button
                             key={item.tier}
                             type="button"
+                            onPointerDown={() => preloadCakeAsset(cakeBaseId(form, idx, designStyle))}
                             className={`px-4 py-2 text-sm font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 ${selectedTierIndex === idx
                                 ? "bg-[#C05A11] border-[#C05A11] text-white font-semibold shadow-md shadow-[#C05A11]/20"
                                 : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FDF6E2]"}`}
@@ -1054,25 +759,11 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                 onToggle={() => toggleSection("decorations")}
             >
                 {(() => {
-                    const themeDecorations = cakeTheme === "birthday"
-                        ? [
-                            { id: "birthday_topper1", label: "Birthday Topper 1", Icon: PartyPopper },
-                            { id: "birthday_topper2", label: "Birthday Topper 2", Icon: PartyPopper },
-                        ]
-                        : cakeTheme === "wedding"
-                            ? [
-                                { id: "figurine", label: "Figurine", Icon: Crown },
-                                { id: "wedding_topper", label: "Wedding Topper", Icon: Heart },
-                                { id: "happy_anniv_topper", label: "Happy Anniversary Topper", Icon: Heart },
-                                { id: "love_topper", label: "Love Topper", Icon: Heart },
-                            ]
-                            : [{ id: "congrats_topper", label: "Congrats Topper", Icon: Sparkles }];
                     const icons = {
                         ginko_leaf: Leaf, cute_flower: Flower2, giftbox: Gift, mini_liquor: Wine,
                         hershey_kisses: Candy, ribbon: Ribbon, oreo: Cookie, flower1: Flower2,
                         flower2: Flower2, butterfly: PiButterfly, ball1: Circle,
                     };
-                    const allDecorations = [...themeDecorations, ...DECORATION_OPTIONS];
                     return (
                         <div className="grid grid-cols-2 gap-2 mb-3">
                             {allDecorations
@@ -1086,10 +777,11 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                     <button
                                         key={id}
                                         type="button"
-                                        className={`flex justify-between items-center px-3.5 py-2.5 text-xs font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 ${isOn
+                                        className={`flex min-w-0 flex-wrap justify-between items-center gap-1 px-2 py-2.5 text-xs font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 ${isOn
                                             ? "bg-[#C05A11]/10 border-[#C05A11] text-[#A84E0E] font-semibold shadow-inner"
                                             : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FFFDF9]"
                                             }`}
+                                        onPointerDown={() => { if (!isOn) preloadCakeAsset(id); }}
                                         onClick={() => setSelectedDecoration(id)}
                                         aria-pressed={isOn}
                                     >
@@ -1105,124 +797,6 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         </div>
                     );
                 })()}
-                {DECORATION_OPTIONS.filter(({ id, max }) => max && selectedDecorations.includes(id)).map(({ id, label, max }) => (
-                    <label key={id} className="mb-3 flex items-center justify-between gap-3 text-xs font-semibold text-[#6E473B]">
-                        {label} quantity
-                        <input
-                            type="number" min="1" max={max} step="1"
-                            value={selectedDecorations.filter(key => key === id).length}
-                            onChange={event => setDecorationCount(id, event.target.value)}
-                            className="w-16 rounded-lg border border-[#E6CCA2] bg-[#FFFDF9] px-2 py-1.5 text-center text-sm font-bold focus:border-[#C05A11]"
-                        />
-                    </label>
-                ))}
-                {DECORATION_OPTIONS.filter(({ id }) => isRose(id) || id === "butterfly" || id === "ball1").map(({ id: asset, label }) =>
-                    selectedDecorations.filter(key => key === asset).map((_, index) => {
-                        const id = index ? `${asset}-${index}` : asset;
-                        const rose = isRose(asset);
-                        const selected = decorationTransforms[id]?.size ?? (rose ? "small" : "medium");
-                        const color = rose && roseColor(asset, decorationTransforms[id]?.color);
-                        const piece = rose ? `${label} · Piece ${index + 1}` : `${label} ${index + 1}`;
-                        const title = `${piece} size`;
-                        return (
-                            <div key={id} role="group" aria-label={title} className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#6E473B]">
-                                <span>{rose ? piece : title}{activeDecoration === id && " · Selected"}</span>
-                                <div className="flex shrink-0 gap-1 rounded-lg border border-[#ECD9B4] bg-[#FDF6E2] p-1">
-                                    {["small", "medium"].map(size => (
-                                        <button key={size} type="button" aria-pressed={selected === size}
-                                            className="cursor-pointer rounded-md px-2.5 py-2 capitalize hover:bg-white aria-pressed:bg-[#C05A11] aria-pressed:text-white focus-visible:outline-2 focus-visible:outline-[#6E473B]"
-                                            onClick={() => {
-                                                setActiveDecoration(id);
-                                                setDecorationTransform(id, { size });
-                                            }}>
-                                            {size}
-                                        </button>
-                                    ))}
-                                </div>
-                                {rose && (
-                                    <fieldset className="grid w-full grid-cols-4 gap-2">
-                                        <legend className="sr-only">{piece} color</legend>
-                                        {Object.entries(ROSE_COLORS).map(([name, value]) => (
-                                            <label key={name} className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border py-1.5 focus-within:ring-2 focus-within:ring-[#C05A11] ${color === value
-                                                ? "border-[#C05A11] bg-[#FFF5E6]" : "border-transparent hover:bg-[#FFF5E6]"}`}>
-                                                <input type="radio" name={`rose_color-${id}`} value={value} className="sr-only"
-                                                    checked={color === value} onClick={() => setActiveDecoration(id)}
-                                                    onChange={() => setDecorationTransform(id, { color: value })} />
-                                                <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-black/15" style={{ backgroundColor: value }}>
-                                                    {color === value && <Check size={15} strokeWidth={3} color={name === "Red" ? "white" : "#111111"} />}
-                                                </span>
-                                                {name}
-                                            </label>
-                                        ))}
-                                    </fieldset>
-                                )}
-                            </div>
-                        );
-                    })
-                )}
-                {selectedDecorations.filter(id => id === "giftbox").map((asset, index) => {
-                    const id = index ? `${asset}-${index}` : asset;
-                    const selected = giftBoxColor(decorationTransforms[id]?.color);
-                    return (
-                        <fieldset key={id} className="mb-3 text-xs font-semibold text-[#6E473B]">
-                            <legend className="mb-1.5">Gift Box {index + 1} color{activeDecoration === id && " · Selected"}</legend>
-                            <div className="grid grid-cols-5 gap-1">
-                                {Object.entries(GIFT_BOX_COLORS).map(([name, color]) => (
-                                    <label key={name} className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border py-1.5 text-[11px] focus-within:ring-2 focus-within:ring-[#C05A11] ${selected === color
-                                        ? "border-[#C05A11] bg-[#FFF5E6]" : "border-transparent hover:bg-[#FFF5E6]"}`}>
-                                        <input type="radio" name={`giftbox_color-${index}`} value={color} className="sr-only"
-                                            checked={selected === color} onClick={() => setActiveDecoration(id)}
-                                            onChange={() => setDecorationTransform(id, { color })} />
-                                        <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-black/15" style={{ backgroundColor: color }}>
-                                            {selected === color && <Check size={15} strokeWidth={3} color={name === "Red" || name === "Black" ? "white" : "#111111"} />}
-                                        </span>
-                                        {name}
-                                    </label>
-                                ))}
-                            </div>
-                        </fieldset>
-                    );
-                })}
-                {selectedDecorations.filter(id => id === "butterfly").map((asset, index) => {
-                    const id = index ? `${asset}-${index}` : asset;
-                    const butterflyColor = butterflyColors[id] || "red";
-                    return (
-                        <fieldset key={id} className="mb-3 text-xs font-semibold text-[#6E473B]">
-                            <legend className="mb-2">Butterfly {index + 1} color{activeDecoration === id && " · Selected"}</legend>
-                            <div className="flex flex-wrap gap-2">
-                                {Object.entries(BUTTERFLY_COLORS).map(([name, color]) => (
-                                    <label key={name} className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 capitalize focus-within:ring-2 focus-within:ring-[#C05A11] ${butterflyColor === name
-                                        ? "border-[#C05A11] bg-[#C05A11]/10 text-[#A84E0E]" : "border-[#E6CCA2] bg-white"}`}>
-                                        <input type="radio" name={`butterfly_color-${index}`} value={name} className="sr-only"
-                                            checked={butterflyColor === name} onChange={() => setButterflyColor(id, name)} />
-                                        <span aria-hidden="true" className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} />
-                                        {name}
-                                    </label>
-                                ))}
-                            </div>
-                        </fieldset>
-                    );
-                })}
-                {TOPPER_DECORATION_IDS.has(activeDecoration) && (
-                    <div className="mt-2 flex items-center justify-between gap-3 border-t border-[#E6CCA2]/70 pt-2">
-                        <span className="text-[11px] font-semibold text-[#6E473B]">Topper color</span>
-                        <div className="flex rounded-lg border border-[#E6CCA2] overflow-hidden bg-[#FDF6E2]">
-                            {["gold", "silver"].map((metal) => (
-                                <button
-                                    key={metal}
-                                    type="button"
-                                    className={`px-3 py-1.5 text-[10px] font-bold uppercase ${metal === (decorationMetals?.[activeDecoration] || "gold")
-                                        ? "bg-[#C05A11] text-white"
-                                        : "text-[#6E473B] hover:text-[#A84E0E]"}`}
-                                    onClick={() => setDecorationMetal(activeDecoration, metal)}
-                                    aria-pressed={metal === (decorationMetals?.[activeDecoration] || "gold")}
-                                >
-                                    {metal}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                )}
                 <div className="grid grid-cols-2 gap-2">
                     {[
                         { label: "Candle", Icon: Flame, value: candle, set: setCandle },
@@ -1235,7 +809,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         <button
                             key={label}
                             type="button"
-                            className={`flex justify-between items-center px-3.5 py-2.5 text-xs font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 ${value
+                            className={`flex min-w-0 flex-wrap justify-between items-center gap-1 px-2 py-2.5 text-xs font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 ${value
                                 ? "bg-[#C05A11]/10 border-[#C05A11] text-[#A84E0E] font-semibold shadow-inner"
                                 : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FFFDF9]"
                                 }`}
@@ -1258,240 +832,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                     ))}
                 </div>
 
-                {balls && (
-                    <label className="mt-3 flex items-center justify-between gap-3 text-xs font-semibold text-[#6E473B]">
-                        Decorative balls quantity
-                        <select value={ballIds.length} onChange={event => setBallCount(event.target.value)}
-                            className="h-11 w-16 rounded-lg border border-[#E6CCA2] bg-[#FFFDF9] px-2 text-center text-sm font-bold focus:border-[#C05A11]">
-                            {BALL_IDS.map((id, index) => <option key={id} value={index + 1}>{index + 1}</option>)}
-                        </select>
-                    </label>
-                )}
-
-                {/* ── Candle Style & Number (1-100) ── */}
-                {candle && (
-                    <div className="mt-3 p-3 bg-white rounded-xl border border-[#E6CCA2] shadow-sm">
-                        <div className="flex items-center justify-between gap-3 mb-3">
-                            <span className="text-xs font-semibold text-[#6E473B] flex items-center gap-1.5">
-                                <Flame className="w-3.5 h-3.5 text-amber-500" /> Candle Style
-                            </span>
-                            <div className="flex rounded-lg border border-[#E6CCA2] overflow-hidden bg-[#FDF6E2]">
-                                <button
-                                    type="button"
-                                    className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${candleMode === "gold"
-                                        ? "bg-[#C05A11] text-white"
-                                        : "text-[#6E473B] hover:text-[#A84E0E]"
-                                        }`}
-                                    onClick={() => setCandleMode("gold")}
-                                >
-                                    Single
-                                </button>
-                                <button
-                                    type="button"
-                                    className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer border-l border-[#E6CCA2] ${candleMode === "number"
-                                        ? "bg-[#C05A11] text-white"
-                                        : "text-[#6E473B] hover:text-[#A84E0E]"
-                                        }`}
-                                    onClick={() => setCandleMode("number")}
-                                >
-                                    Number
-                                </button>
-                            </div>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-3 mb-3">
-                            <span className="text-xs font-semibold text-[#6E473B]">Candle Color</span>
-                            <div className="flex rounded-lg border border-[#E6CCA2] overflow-hidden bg-[#FDF6E2]">
-                                {["gold", "silver"].map((color) => (
-                                    <button
-                                        key={color}
-                                        type="button"
-                                        className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${candleMetal === color
-                                            ? "bg-[#C05A11] text-white"
-                                            : "text-[#6E473B] hover:text-[#A84E0E]"
-                                            } ${color === "silver" ? "border-l border-[#E6CCA2]" : ""}`}
-                                        onClick={() => setCandleColor(color)}
-                                        aria-pressed={candleMetal === color}
-                                    >
-                                        {color === "gold" ? "Gold" : "Silver"}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        {candleMode === "number" && (
-                            <>
-                                <label className="flex items-center justify-between gap-3">
-                                    <span className="text-xs font-semibold text-[#6E473B] flex items-center gap-1.5">
-                                        <Hash className="w-3.5 h-3.5 text-amber-600" /> Candle Number
-                                    </span>
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            type="button"
-                                            className="w-7 h-7 flex items-center justify-center rounded-lg bg-[#FDF6E2] border border-[#ECD9B4] text-[#6E473B] font-bold text-sm hover:bg-[#C05A11] hover:text-white hover:border-[#C05A11] transition-all cursor-pointer active:scale-90"
-                                            onClick={() => setCandleNumber(Math.max(1, candleNumber - 1))}
-                                            disabled={candleNumber <= 1}
-                                        >
-                                            −
-                                        </button>
-                                        <input
-                                            type="number"
-                                            min="1"
-                                            max="100"
-                                            value={candleNumber}
-                                            onChange={(e) => {
-                                                const val = parseInt(e.target.value, 10);
-                                                if (!isNaN(val)) setCandleNumber(Math.max(1, Math.min(100, val)));
-                                            }}
-                                            className="w-14 text-center px-2 py-1.5 text-sm font-bold rounded-lg bg-[#FFFDF9] border border-[#E6CCA2] text-[#6E473B] focus:outline-none focus:border-[#C05A11] focus:ring-1 focus:ring-[#C05A11]/30 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                        />
-                                        <button
-                                            type="button"
-                                            className="w-7 h-7 flex items-center justify-center rounded-lg bg-[#FDF6E2] border border-[#ECD9B4] text-[#6E473B] font-bold text-sm hover:bg-[#C05A11] hover:text-white hover:border-[#C05A11] transition-all cursor-pointer active:scale-90"
-                                            onClick={() => setCandleNumber(Math.min(100, candleNumber + 1))}
-                                            disabled={candleNumber >= 100}
-                                        >
-                                            +
-                                        </button>
-                                    </div>
-                                </label>
-                                <div className="mt-2">
-                                    <input
-                                        type="range"
-                                        min="1"
-                                        max="100"
-                                        value={candleNumber}
-                                        onChange={(e) => setCandleNumber(parseInt(e.target.value, 10))}
-                                        className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-[#C05A11] bg-[#E6CCA2]"
-                                    />
-                                    <div className="flex justify-between text-[9px] text-[#A07060] mt-0.5 font-medium">
-                                        <span>1</span>
-                                        <span>25</span>
-                                        <span>50</span>
-                                        <span>75</span>
-                                        <span>100</span>
-                                    </div>
-                                </div>
-                            </>
-                        )}
-                    </div>
-                )}
-            </ConfiguratorSection>
-
-            {/* ── Topping Placement ── */}
-            <ConfiguratorSection
-                title="10. Toppings Placement"
-                isOpen={openSection === "placement"}
-                onToggle={() => toggleSection("placement")}
-            >
-                <p className="mb-3 text-xs leading-relaxed text-[#6E473B]">
-                    Cherries, balls, and number candles can be placed on lower ledges. Chocolates and single candles stay on the top tier.
-                </p>
-                {placementToppings.length > 0 ? (
-                    <div className="flex flex-col gap-5">
-                        <div className="flex justify-center p-2 bg-[#FFFDF9] rounded-2xl border border-[#E6CCA2]">
-                            <ToppingPlacementBoard
-                                form={form}
-                                selectedTierIndex={selectedTierIndex}
-                                activeToppings={placementToppings}
-                                toppingLayout={placementLayout}
-                                cherryLayouts={cherryLayouts}
-                                candleEnabled={candle}
-                                onMove={setToppingPosition}
-                            />
-                        </div>
-
-                        <div className="flex flex-col gap-2.5">
-                            {activeToppings.map((topping) => (
-                                !topping.key.startsWith("cherry-") &&
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-white rounded-xl border border-[#E6CCA2] shadow-sm" key={topping.key}>
-                                    <span className="flex items-center gap-2 text-xs font-semibold text-[#6E473B]">
-                                        <span
-                                            className="w-2.5 h-2.5 rounded-full inline-block shadow-sm"
-                                            style={{ backgroundColor: topping.color }}
-                                        />
-                                        {topping.label}
-                                    </span>
-                                    {topping.key !== "sprinkles" && !topping.key.startsWith("cherry-") && (
-                                        <div className="flex gap-1 bg-[#FDF6E2] p-1 rounded-lg border border-[#ECD9B4]" aria-label={`${topping.label} size`}>
-                                            {Object.keys(TOPPING_SIZES).map((size) => (
-                                                <button
-                                                    key={size}
-                                                    type="button"
-                                                    className={`px-3 py-1 text-[10px] font-bold tracking-wider uppercase rounded-md transition-all cursor-pointer ${(placementLayout[topping.key] || { size: "M" }).size === size
-                                                        ? "bg-[#C05A11] text-white shadow-sm"
-                                                        : "text-[#A07060] hover:text-[#6E473B]"
-                                                        }`}
-                                                    onClick={() => setToppingSize(topping.key, size)}
-                                                >
-                                                    {size}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    )}
-                                </div>
-                            ))}
-
-                            {chocolate && chocolateLayouts.map((layout, index) => (
-                                <fieldset key={`chocolate-rotation-${index}`} aria-label={`Chocolate ${index + 1} rotation`} className="flex flex-col gap-3 p-3 bg-white rounded-xl border border-[#E6CCA2] shadow-sm">
-                                    <span className="text-xs font-semibold text-[#6E473B]">Chocolate {index + 1} rotation</span>
-                                    {["x", "y"].map((axis) => (
-                                        <label key={axis} className="flex flex-col gap-2">
-                                            <span className="flex items-center justify-between text-xs font-semibold text-[#6E473B]">
-                                                {axis.toUpperCase()} axis
-                                                <output>{normalizeChocolateRotation(layout.rotation)[axis]}°</output>
-                                            </span>
-                                            <input
-                                                type="range"
-                                                aria-label={`Chocolate ${index + 1} ${axis.toUpperCase()} rotation`}
-                                                min="0"
-                                                max="360"
-                                                step="5"
-                                                value={normalizeChocolateRotation(layout.rotation)[axis]}
-                                                onChange={(event) => setChocolateRotation(index, axis, event.target.value)}
-                                                className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-[#C05A11] bg-[#E6CCA2]"
-                                            />
-                                        </label>
-                                    ))}
-                                </fieldset>
-                            ))}
-
-                            {chocolate && (
-                                <div className="flex items-center justify-between p-3 bg-white rounded-xl border border-[#E6CCA2] shadow-sm">
-                                    <label htmlFor="chocolate-count" className="text-xs font-semibold text-[#6E473B]">Number of chocolates</label>
-                                    <input
-                                        id="chocolate-count"
-                                        type="number"
-                                        min="1"
-                                        max="3"
-                                        step="1"
-                                        value={chocolateCount}
-                                        onChange={(event) => setChocolateCount(event.target.value)}
-                                        className="w-16 text-center px-2 py-1.5 text-sm font-bold rounded-lg bg-[#FFFDF9] border border-[#E6CCA2] text-[#6E473B] focus:outline-none focus:border-[#C05A11]"
-                                    />
-                                </div>
-                            )}
-
-                            {cherry && (
-                                <div className="flex items-center justify-between p-3 bg-white rounded-xl border border-[#E6CCA2] shadow-sm">
-                                    <span className="text-xs font-semibold text-[#6E473B]">Number of cherries</span>
-                                    <input
-                                        type="number"
-                                        min="1"
-                                        max="12"
-                                        value={cherryCount}
-                                        onChange={(event) => setCherryCount(event.target.value)}
-                                        className="w-16 text-center px-2 py-1.5 text-sm font-bold rounded-lg bg-[#FFFDF9] border border-[#E6CCA2] text-[#6E473B] focus:outline-none focus:border-[#C05A11]"
-                                    />
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                ) : (
-                    <div className="text-center py-6 text-xs text-[#A07060] italic bg-[#FFFDF9] rounded-xl border border-dashed border-[#E6CCA2]">
-                        Select a decoration first.
-                    </div>
-                )}
+                <CustomizedDecorations options={allDecorations} />
             </ConfiguratorSection>
 
             {/* ── Randomize ── */}
@@ -1570,7 +911,7 @@ function TransformToolbar({ mode, onChange }) {
 // ────── BuildBentoContent ──────
 function BuildBentoContent() {
     const {
-        form,
+        form, designStyle,
         selectedTierIndex,
         setSelectedTierIndex,
         selectedSize,
@@ -1582,9 +923,11 @@ function BuildBentoContent() {
     const navigate = useNavigate();
     const [autoSpin, setAutoSpin] = useState(false);
     const [isCakeReady, setIsCakeReady] = useState(false);
-    const cakeAsset = form === 3 ? "heart" : `tier${selectedTierIndex + 1}`;
-    // Start just the selected base while the canvas and lazy scene initialize.
-    useEffect(() => { preloadCakeAsset(cakeAsset); }, [cakeAsset]);
+    const cakeAsset = cakeBaseId(form, selectedTierIndex, designStyle);
+    useEffect(() => {
+        preloadCakeAsset("stand");
+        preloadCakeAsset(cakeAsset);
+    }, [cakeAsset]);
 
     const cakeGroupRef = useRef(null);
     const orbitControlsRef = useRef(null);
@@ -1658,6 +1001,7 @@ function BuildBentoContent() {
                         <div className={`w-full h-full relative ${transformMode && selectedTierIndex >= 2 ? "bg-[#FCF8EE] pt-[60px] sm:pt-11" : ""}`}>
                             <CanvasErrorBoundary onError={() => {
                                 clearCakeAsset(cakeAsset);
+                                clearCakeAsset("stand");
                                 setIsCakeReady(true);
                             }}>
                                 <Canvas
@@ -1666,7 +1010,7 @@ function BuildBentoContent() {
                                     shadows={{ type: THREE.PCFShadowMap }}
                                     gl={{
                                         toneMapping: THREE.ACESFilmicToneMapping,
-                                        toneMappingExposure: 0.98,
+                                        toneMappingExposure: 0.93,
                                         outputColorSpace: THREE.SRGBColorSpace,
                                     }}
                                     onPointerMissed={() => setActiveDecoration(null)}

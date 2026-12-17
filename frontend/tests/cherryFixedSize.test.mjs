@@ -150,14 +150,18 @@ test("fixed-size cherries fit and drag flush around every measured lower ledge w
     }
 });
 
-test("individual cherry rows are hidden while other topping size controls remain", async () => {
-    const page = readFileSync(new URL("../src/pages/BuildBentoPage.jsx", import.meta.url), "utf8");
-    const start = page.indexOf("{activeToppings.map((topping) => (", page.indexOf('<div className="flex flex-col gap-2.5">'));
-    const finish = page.indexOf("{chocolate && chocolateLayouts.map", start);
-    const { code: controls } = await transformWithOxc(`function Sizes() { return <>${page.slice(start, finish)}</>; }`, "Sizes.jsx", { jsx: { runtime: "classic" } });
-    const { Sizes } = runInNewContext(`${controls}\n;({ Sizes });`, { React, activeToppings: [{ key: "cherry-0", label: "Cherry 1" }, { key: "candle", label: "Candle" }],
-        TOPPING_SIZES: { small: 0.8, medium: 1, large: 1.2 }, placementLayout: { candle: { size: "small" } }, setToppingSize() {} });
-    const rows = Sizes().props.children[0];
-    assert.equal(rows[0], false);
-    assert.equal(rows[1].props.children[1].props["aria-label"], "Candle size");
+test("cherry markers stay distinct without size controls while candles keep all sizes", async () => {
+    const panel = readFileSync(new URL("../src/components/cake/CustomizedDecorations.jsx", import.meta.url), "utf8")
+        .replace(/^import [^;]+;/gm, "").replace("export default ", "");
+    const { code } = await transformWithOxc(panel, "CustomizedDecorations.jsx", { jsx: { runtime: "classic" } });
+    const info = runInNewContext(`${code}\n;pieceInfo;`, {
+        isRose: () => false, TOPPER_DECORATION_IDS: new Set(), TOPPING_SIZES: { small: 0.8, medium: 1, large: 1.2 },
+    });
+    const state = { decorationTransforms: {}, toppingLayout: { candle: { size: "small" } }, candleMetal: "gold" };
+    const cherry = info(state, { asset: "cherry", label: "Cherry", max: 12 }, "cherry-0", 0);
+    const candle = info(state, { asset: "candle", label: "Candle" }, "candle", 0);
+    assert.equal(cherry.sizes, null);
+    assert.notEqual(cherry.code, candle.code);
+    assert.deepEqual([...candle.sizes], ["small", "medium", "large"]);
+    assert.equal(candle.size, "small");
 });

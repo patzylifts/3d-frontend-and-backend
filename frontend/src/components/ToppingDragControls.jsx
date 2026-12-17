@@ -19,6 +19,7 @@ export function ToppingDragProvider({ children }) {
             controller: null,
             subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
             get: (id) => positions.get(id),
+            getPositions: () => positions,
             getDragging: () => dragging,
             getDragPosition: () => dragPosition,
             subscribeDragPosition: (listener) => { dragPositionListeners.add(listener); return () => dragPositionListeners.delete(listener); },
@@ -31,7 +32,8 @@ export function ToppingDragProvider({ children }) {
             },
             publish(id, position) {
                 const old = positions.get(id);
-                if (old && Math.abs(old.x - position.x) < 0.00001 && Math.abs(old.y - position.y) < 0.00001) return;
+                if (old && old.tier === position.tier && old.wall === position.wall && old.rings === position.rings &&
+                    Math.abs(old.x - position.x) < 0.00001 && Math.abs(old.y - position.y) < 0.00001) return;
                 positions = new Map(positions).set(id, { ...position });
                 listeners.forEach((listener) => listener());
             },

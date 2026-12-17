@@ -48,7 +48,11 @@ function setup(round, count) {
         gl: { domElement: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 500 }) } },
         onNoSpace: id => assert.fail("No space for " + id),
     };
-    const placement = createDecorationPlacement(() => state, null, () => {});
+    const markers = new Map();
+    const placement = createDecorationPlacement(() => state, {
+        publish: (id, marker) => markers.set(id, marker),
+        clear: id => markers.delete(id),
+    }, () => {});
     placement.setSurface(readSurface(cake, group, round, count));
     function add(id, width, height, topOnly = false) {
         const root = new Group();
@@ -68,7 +72,7 @@ function setup(round, count) {
         placement.pointerUp(pointer(destination));
         assert.equal(controls.enabled, true);
     }
-    return { add, drag, placement, group, controls, customization, state };
+    return { add, drag, placement, group, controls, customization, state, markers };
 }
 
 for (const round of [true, false]) {
@@ -131,6 +135,39 @@ for (const round of [true, false]) {
         assert.ok(topper.hit.point.x > 0.4 && topper.hit.point.x <= 1 - topper.margin);
         assert.equal(topper.hit.point.y, 4);
         assert.equal(topper.hit.normal.y, 1);
+    });
+
+    test(`both roses keep their ${round ? "round" : "rectangle"} wall contact across size changes and reloads`, () => {
+        for (const id of ["flower1", "flower2-1"]) {
+            const { add, drag, customization, placement, markers } = setup(round, 4);
+            const { entry, remove } = add(id, 0.25, 0.2);
+            const target = new Vector3(0, 1.5, 1.5);
+            drag(entry, target);
+            for (const size of ["medium", "small"]) {
+                customization.setDecorationTransform(id, { size });
+                placement.updateSizes(1);
+                assert.equal(entry.root.scale.x, size === "small" ? 0.8 : 1);
+                assert.ok(entry.hit.point.distanceTo(target) < 0.001);
+                assert.equal(markers.get(id).tier, 2);
+                assert.equal(markers.get(id).wall, true);
+            }
+            remove();
+            const restored = add(id, 0.25, 0.2).entry;
+            assert.ok(restored.hit.point.distanceTo(target) < 0.001);
+            assert.ok(restored.hit.normal.z > 0.99);
+            customization.transformMode = "rotate";
+            placement.beginGizmo(id);
+            const rotation = new Matrix4().makeRotationY(0.4).multiply(restored.root.matrix).setPosition(restored.root.position);
+            placement.dragGizmo(id, rotation);
+            placement.end();
+            assert.ok(restored.hit.point.distanceTo(target) < 0.001);
+            assert.ok(Math.abs(customization.decorationTransforms[id].spin - 0.4) < 1e-6);
+            placement.moveMarker(id, 50, 50);
+            placement.end();
+            assert.equal(markers.get(id).tier, 0);
+            assert.equal(markers.get(id).wall, false);
+            assert.equal(markers.get(id).rings.length, 4);
+        }
     });
 }
 

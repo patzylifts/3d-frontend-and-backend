@@ -13,9 +13,9 @@ const cakeColors = [
     { color: "#851722", name: "red" },
     { color: "#222222", name: "black" },
     { color: "#ececec", name: "white" },
-    { color: "#a56bff", name: "lavender" },
+    { color: "#dda0dd", name: "lavender" },
     { color: "#896599", name: "mauve" },
-    { color: "#32cd32", name: "lime green" },
+    { color: "#74A12E", name: "lime green" },
     { color: "#ffe4b5", name: "peach" },
     { color: "#ff69b4", name: "hot pink" },
     { color: "#f3e5ab", name: "vanilla" },
@@ -69,6 +69,9 @@ export const INSCRIPTION_COLOR_OPTIONS = [
     { value: "#3B82F6", label: "Blue" },
     { value: "#FFFFFF", label: "White" },
     { value: "#000000", label: "Black" },
+    { value: "#D4AF37", label: "Gold" },
+    { value: "#848482", label: "Silver" },
+    { value: "#ff1493", label: "Pink" },
 ];
 
 export const TOPPING_OPTIONS = [

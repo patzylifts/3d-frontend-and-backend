@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import * as THREE from "three";
 import { createCakeMaterials, loadCakeTexture, prepareCakeUVs } from "./cakeTextures";
 import { createDripGeometry } from "./dripGeometry";
@@ -9,7 +8,7 @@ import { useCustomization } from "../../contexts/Customization";
 import CakeInscription from "../CakeInscription";
 import { useToppingDragPlacement } from "../ToppingDragControls";
 import { CAKE_GROUP_POSITION } from "./tierConfig";
-import { useCakeAsset } from "./cakeAssets";
+import { cakeBaseId, useCakeAsset } from "./cakeAssets";
 import { CakeDecorations, useDecorationPlacement } from "./CakeDecorations";
 
 function useExteriorTexture({ cakeTexture, setCakeTexture }) {
@@ -109,27 +108,6 @@ function icingGrain() {
     return map;
 }
 
-function useCakeEnvironment() {
-    const { scene: studio, gl } = useThree();
-    useLayoutEffect(() => {
-        if (studio.environment) return;
-        const room = new RoomEnvironment();
-        const generator = new THREE.PMREMGenerator(gl);
-        const environment = generator.fromScene(room, 0.08, 0.1, 100, { size: 64 });
-        room.dispose();
-        generator.dispose();
-        const intensity = studio.environmentIntensity;
-        studio.environment = environment.texture;
-        studio.environmentIntensity = 0.48;
-        return () => {
-            studio.environment = null;
-            studio.environmentIntensity = intensity;
-            environment.dispose();
-        };
-    }, [gl, studio]);
-    return studio;
-}
-
 export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin, cakeGroupRef, controlsRef, onReady, readOnlyToppings = false }) {
     const customization = useCustomization();
     const {
@@ -138,9 +116,9 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
         textSize, selectedSize, designStyle,
     } = customization;
     const selectedTierIndex = form === 3 ? 0 : requestedTierIndex;
-    const tierKey = `tier${selectedTierIndex + 1}`;
-    const loadedTier = useCakeAsset(form === 3 ? "heart" : tierKey);
-    const studio = useCakeEnvironment();
+    const loadedTier = useCakeAsset(cakeBaseId(form, selectedTierIndex, designStyle));
+    const stand = useCakeAsset("stand");
+    const studio = useThree(state => state.scene);
     const pointerRaycaster = useThree(state => state.raycaster);
     useExteriorTexture(customization);
     const grain = useMemo(() => designStyle === "drip" ? icingGrain() : null, [designStyle]);
@@ -148,8 +126,8 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
         metalness: 0,
         side: THREE.DoubleSide,
         ...(grain ? {
-            bumpMap: grain, bumpScale: 0.075, envMapIntensity: 0.55,
-            roughness: 0.2, clearcoat: 0.3, clearcoatRoughness: 0.18,
+            bumpMap: grain, bumpScale: 0.075, envMapIntensity: 0.45,
+            roughness: 0.28, clearcoat: 0.24, clearcoatRoughness: 0.27,
         } : {
             roughness: 0.5, clearcoat: 0.12, clearcoatRoughness: 0.45,
         }),
@@ -167,6 +145,8 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
 
     const { scene, dripGeometry } = useMemo(() => {
         const copy = loadedTier.scene.clone(true);
+        // Base-2 retains the original transform, which differs on heart cakes.
+        copy.getObjectByName("Base-2").add(stand.scene.clone(true));
         copy.traverse((mesh) => {
             if (!mesh.isMesh) return;
             // The GLTF cache owns both originals, including their baked UVs.
@@ -184,8 +164,26 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
         drip.castShadow = drip.receiveShadow = true;
         copy.add(drip);
         return { scene: copy, dripGeometry: geometry };
-    }, [loadedTier, form, designStyle, selectedTierIndex, icingMaterial, pointerRaycaster]);
+    }, [loadedTier, stand, form, designStyle, selectedTierIndex, icingMaterial, pointerRaycaster]);
     useEffect(() => () => dripGeometry?.dispose(), [dripGeometry]);
+
+    useLayoutEffect(() => {
+        const stand = [];
+        scene.traverseVisible(mesh => {
+            if (!mesh.isMesh || !mesh.material.name.startsWith("Poliigon_MetalGoldPaint")) return;
+            const material = mesh.material.clone();
+            material.setValues({
+                metalness: 0.9, roughness: 0.3, metalnessMap: null, roughnessMap: null,
+                envMap: studio.environment, envMapIntensity: 0.65,
+            });
+            mesh.material = material;
+            stand.push(mesh);
+        });
+        return () => stand.forEach(mesh => {
+            mesh.material.dispose();
+            mesh.material = mesh.userData.originalModelMaterials;
+        });
+    }, [scene, studio]);
 
     const [surface, setSurface] = useState(null);
     const placement = useDecorationPlacement({ cakeGroupRef, controlsRef, customization, readOnlyToppings });
@@ -218,8 +216,10 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
         };
     }, [surface, toppingDrag, bodies, cakeGroupRef, finish, tinted]);
 
+    // Only the untouched default needs the glare correction. Custom finishes own their roughness maps.
+    const matte = form !== 3 && !cakeTexture.maps && !tinted;
     useLayoutEffect(() => {
-        if (surface !== toppingDrag.surface || (!cakeTexture.maps && !tinted && !grain)) return;
+        if (surface !== toppingDrag.surface || (!cakeTexture.maps && !tinted && !matte)) return;
         const colors = tierColors.slice(0, selectedTierIndex + 1).map(tier => tier.cakeColorOverride ?? cakeColor.color);
         const generated = [];
         for (const mesh of bodies) {
@@ -229,19 +229,24 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
                 : (tinted ? colors : [null]).map(color => {
                     const copy = mesh.userData.originalModelMaterials.clone();
                     if (color) copy.color.set(color);
-                    if (grain) {
-                        if (color) copy.map = null;
-                        copy.roughnessMap = null;
-                        copy.normalMap = null;
-                        copy.bumpMap = grain;
-                        copy.bumpScale = 0.15;
-                    }
                     return copy;
                 });
-            if (grain) for (const material of materials) {
-                material.roughness = 0.8;
-                material.metalness = 0;
-                material.envMapIntensity = 0.35;
+            if (matte) for (const material of materials) {
+                material.setValues({
+                    roughness: 0.84, metalness: 0, emissiveIntensity: 0,
+                    envMap: studio.environment, envMapIntensity: 0.28,
+                });
+                // Keep variations in the roughness map within the matte frosting range.
+                if (material.roughnessMap) {
+                    const prepare = material.onBeforeCompile;
+                    const key = material.customProgramCacheKey();
+                    material.customProgramCacheKey = () => key + "-matte";
+                    material.onBeforeCompile = (shader, renderer) => {
+                        prepare.call(material, shader, renderer);
+                        shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>",
+                            "#include <roughnessmap_fragment>\n roughnessFactor = mix(0.78, 0.88, roughnessFactor);");
+                    };
+                }
             }
             generated.push(...materials);
             mesh.material = materials.length === 1 ? materials[0] : materials;
@@ -250,7 +255,7 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
             for (const mesh of bodies) mesh.material = mesh.userData.originalModelMaterials;
             generated.forEach(material => material.dispose());
         };
-    }, [surface, toppingDrag, bodies, cakeTexture.maps, tinted, tierColors, cakeColor, selectedTierIndex, designStyle, studio, grain]);
+    }, [surface, toppingDrag, bodies, cakeTexture.maps, tinted, tierColors, cakeColor, selectedTierIndex, designStyle, studio, matte]);
 
     const activeTierBounds = useMemo(() => surface && new THREE.Box3(
         new THREE.Vector3(surface.minX, surface.topY, surface.minZ),

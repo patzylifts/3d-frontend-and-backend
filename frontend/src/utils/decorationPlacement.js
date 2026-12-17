@@ -22,7 +22,7 @@ export function createDecorationPlacement(current, store, invalidate) {
     const pointer = new Vector2();
     const plane = new Plane();
     const isDragging = { current: false };
-    let surface, group, drag;
+    let surface, group, drag, tiers, rings;
     const center = new Vector3();
     const normalMatrix = new Matrix3();
 
@@ -193,6 +193,11 @@ export function createDecorationPlacement(current, store, invalidate) {
         return null;
     }
 
+    function roseWallHit(item, hit) {
+        if (!item.rose || !hit || Math.abs(hit.normal.y) > 0.25) return null;
+        return { ...hit, wall: true, scale: item.sizeScale };
+    }
+
     function surfaceHit(item, point, angle, searching = false, targetTier) {
         const tiers = surface.ledges?.tiers;
         if (item.topOnly || !tiers || (!targetTier && insideTop(point, 0))) return topHit(point, item, angle, searching);
@@ -280,13 +285,20 @@ export function createDecorationPlacement(current, store, invalidate) {
             else holder.position.set(0, 0, 0);
         }
         root.position.copy(point).addScaledVector(normal, offset);
-        root.rotation.set(0, angle, 0);
+        if (hit.wall) {
+            root.quaternion.setFromUnitVectors(up, normal);
+            root.rotateY(angle);
+        } else root.rotation.set(0, angle, 0);
         root.updateWorldMatrix(true, true);
         item.sphere.center.copy(point);
         item.sphere.radius = (hit.upright ? item.upright : item).margin * scale;
         item.angle = angle;
         item.hit = hit;
         root.visible = true;
+        if (store && !current().readOnlyToppings) {
+            const tier = hit.wall ? tiers.findLastIndex(level => point.y < level.topY) : tiers.indexOf(hit.tier);
+            store.publish(item.id, { ...coordinates(item, surface.ledges), tier: Math.max(0, tier), wall: !!hit.wall, rings });
+        }
         invalidate();
         return true;
     }
@@ -294,6 +306,7 @@ export function createDecorationPlacement(current, store, invalidate) {
     function place(item, hit, angle, spawning = false) {
         if (!hit) return false;
         if (trySeat(item, hit, angle)) return true;
+        if (hit.wall) return false;
         const { point } = hit;
         const a = item.hit ? item.hit.point.clone().sub(point).setY(0) : new Vector3();
         if (a.lengthSq() < 1e-8) a.set(1, 0, 0);
@@ -340,9 +353,8 @@ export function createDecorationPlacement(current, store, invalidate) {
         return id.startsWith("cherry-") || id === "balls" || id.startsWith("balls-") ? surface.ledges : surface;
     }
 
-    function coordinates({ hit: { point }, id }) {
+    function coordinates({ hit: { point }, id }, board = placementBoard(id)) {
         const pct = (x, min, max) => Math.max(0, Math.min(100, 100 * (x - min) / (max - min)));
-        const board = placementBoard(id);
         return { x: pct(point.x, board.minX, board.maxX), y: pct(point.z, board.minZ, board.maxZ) };
     }
 
@@ -363,8 +375,7 @@ export function createDecorationPlacement(current, store, invalidate) {
         }
     }
 
-    function pointFromBoard(x, y, id) {
-        const board = placementBoard(id);
+    function pointFromBoard(x, y, board) {
         return new Vector3(board.minX + x * (board.maxX - board.minX) / 100,
             surface.topY, board.minZ + y * (board.maxZ - board.minZ) / 100);
     }
@@ -399,7 +410,6 @@ export function createDecorationPlacement(current, store, invalidate) {
         if (controls) controls.enabled = enabled;
         if (cancelled) trySeat(item, start, angle);
         else save(item);
-        store?.clear(item.id);
     }
 
     return {
@@ -411,6 +421,13 @@ export function createDecorationPlacement(current, store, invalidate) {
             if (surface === next) return;
             finish(true);
             surface = next;
+            tiers = surface.ledges.tiers || [surface];
+            // Project all markers and rings onto the same full cake footprint.
+            const board = surface.ledges;
+            rings = tiers.map(level => ({
+                width: 100 * (level.maxX - level.minX) / (board.maxX - board.minX),
+                height: 100 * (level.maxZ - level.minZ) / (board.maxZ - board.minZ),
+            }));
             group = current().cakeGroupRef.current;
             group.updateWorldMatrix(true, true);
             center.set((surface.minX + surface.maxX) / 2, surface.topY, (surface.minZ + surface.maxZ) / 2);
@@ -433,6 +450,14 @@ export function createDecorationPlacement(current, store, invalidate) {
             if (!drag?.gizmo || drag.item.id !== id) return;
             group.updateWorldMatrix(true, false);
             const local = group.matrixWorld.clone().invert().multiply(worldMatrix);
+            if (drag.start.wall && current().customization.transformMode === "rotate") {
+                // Apply the gizmo's world yaw as spin about the rose's wall normal.
+                const { normal } = drag.start;
+                const turn = Math.atan2(local.elements[4], local.elements[6]) - Math.atan2(normal.x, normal.z);
+                const spin = drag.angle + Math.atan2(Math.sin(turn), Math.cos(turn));
+                if (!trySeat(drag.item, drag.start, spin)) trySeat(drag.item, drag.start, drag.item.angle);
+                return;
+            }
             const point = new Vector3().setFromMatrixPosition(local);
             const angle = Math.atan2(local.elements[8], local.elements[10]);
             // Ignore scale and vertical/tilt input. The actual cake cap owns Y.
@@ -446,11 +471,12 @@ export function createDecorationPlacement(current, store, invalidate) {
             const saved = customization.decorationTransforms[id];
             const preferred = saved?.contact || layout?.position || saved?.position;
             const cherry = id.startsWith("cherry-");
-            const point = preferred ? new Vector3(...preferred) : layout ? pointFromBoard(layout.x, layout.y, id) : center.clone();
+            const point = preferred ? new Vector3(...preferred) : layout ? pointFromBoard(layout.x, layout.y, placementBoard(id)) : center.clone();
             const asset = id.split("-")[0];
-            const resizable = asset === "flower1" || asset === "flower2" || asset === "butterfly" || asset === "ball1";
+            const rose = asset === "flower1" || asset === "flower2";
+            const resizable = rose || asset === "butterfly" || asset === "ball1";
             const round = cherry || asset === "ball1";
-            const item = { id, root, topOnly, layout, cherry, round, sphere: new Sphere(),
+            const item = { id, root, topOnly, layout, cherry, round, rose, sphere: new Sphere(),
                 ...dimensions(bounds, contacts, round), fitLedge: fitToLedge.has(asset),
                 upright: upright && { ...upright, ...dimensions(upright.bounds, upright.contacts) },
                 asset, resizable, sizeScale: resizable ? sizeScale(saved?.size, asset) : 1 };
@@ -458,7 +484,14 @@ export function createDecorationPlacement(current, store, invalidate) {
             entries.set(id, item);
             root.visible = false;
             const angle = saved?.spin || 0;
-            const hit = !item.stake && surfaceHit(item, point, angle);
+            let hit;
+            if (rose && saved?.contact && Math.abs(saved.surfaceNormal?.[1]) <= 0.25) {
+                // At a cylinder seam the saved triangle normal can miss the shared edge.
+                const normal = customization.form === 1 ? point.clone().sub(center).setY(0).normalize()
+                    : new Vector3(...saved.surfaceNormal);
+                hit = roseWallHit(item, cast(point.clone().addScaledVector(normal, 0.05), normal.negate()));
+            }
+            if (!item.stake && !hit) hit = surfaceHit(item, point, angle);
             const placed = item.stake ? spawnSign(item, preferred, angle)
                 : place(item, hit, angle, true) || makeRoomForTopper(item, hit, angle);
             if (placed) save(item);
@@ -478,7 +511,7 @@ export function createDecorationPlacement(current, store, invalidate) {
                 const previous = item.sizeScale;
                 const next = target + (previous - target) * Math.exp(-22 * delta);
                 item.sizeScale = Math.abs(next - target) < 0.002 ? target : next;
-                const hit = surfaceHit(item, item.hit.point, item.angle);
+                const hit = roseWallHit(item, item.hit) || surfaceHit(item, item.hit.point, item.angle);
                 if (hit?.tier !== item.hit.tier || !place(item, hit, item.angle)) {
                     // Keep the piece on its ledge and stop retrying a blocked resize every frame.
                     item.sizeScale = previous;
@@ -505,8 +538,7 @@ export function createDecorationPlacement(current, store, invalidate) {
             if (!hit) return;
             if (offset) hit.point.add(offset);
             if (item.stake) moveSign(item, hit.point, angle);
-            else place(item, surfaceHit(item, hit.point, angle), angle);
-            if (item.layout) store?.publish(item.id, coordinates(item));
+            else place(item, roseWallHit(item, hit) || surfaceHit(item, hit.point, angle), angle);
         },
         pointerUp(event) {
             if (drag && !drag.gizmo && drag.pointerId === event.pointerId) finish(false);
@@ -514,8 +546,9 @@ export function createDecorationPlacement(current, store, invalidate) {
         moveMarker(id, x, y) {
             const item = entries.get(id);
             if (!item || (!drag && !begin(item)) || drag.item !== item) return false;
-            place(item, surfaceHit(item, pointFromBoard(x, y, id), drag.angle), drag.angle);
-            store?.publish(id, coordinates(item));
+            const point = pointFromBoard(x, y, surface.ledges);
+            if (item.stake) moveSign(item, point, drag.angle);
+            else place(item, surfaceHit(item, point, drag.angle), drag.angle);
             return true;
         },
         end: () => finish(false),

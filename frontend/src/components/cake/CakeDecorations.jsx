@@ -9,7 +9,7 @@ import { getTransformedToppingBox } from "../../utils/toppingDragPlacement";
 import { createDecorationPlacement } from "../../utils/decorationPlacement";
 import { getChocolateQuaternion } from "../../utils/chocolateRotation";
 import { buildSurfaceScatter } from "../../utils/scatterPlacement";
-import { clearCakeAsset, preloadCakeAsset, useCakeAsset } from "./cakeAssets";
+import { clearCakeAsset, useCakeAsset } from "./cakeAssets";
 
 const themeAssets = {
     birthday: ["birthday_topper1", "birthday_topper2"],
@@ -176,25 +176,27 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
         [asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper]);
     useLayoutEffect(() => () => model.materials.forEach(material => material.dispose()), [model]);
     useLayoutEffect(() => {
+        if (asset === "ball1") model.materials.forEach(material => { material.envMap = studio.environment; });
         if (color) model.materials.forEach(material => {
             material.color.set(color);
             if (rose) material.envMap = studio.environment;
         });
-    }, [model, color, rose, studio]);
+    }, [asset, model, color, rose, studio]);
     useLayoutEffect(() => {
         if (asset !== "butterfly") return;
         const wings = model.object.getObjectByName("butterfly_color");
         wings.material.color.set(BUTTERFLY_COLORS[butterflyColor] || BUTTERFLY_COLORS.red);
     }, [asset, model, butterflyColor]);
     const material = useMemo(() => topOnly ? new THREE.MeshStandardMaterial({
-        metalness: 0.9, roughness: 0.3, envMapIntensity: 0.48,
+        metalness: 0.9, roughness: 0.3, envMapIntensity: 0.65,
     }) : null, [topOnly]);
     useLayoutEffect(() => { material?.color.set(metalColors[metal] || metalColors.gold); }, [material, metal]);
     useLayoutEffect(() => {
         if (!material) return;
+        material.envMap = studio.environment;
         model.object.traverse((child) => { if (child.isMesh) child.material = material; });
         return () => material.dispose();
-    }, [material, model]);
+    }, [material, model, studio]);
 
     // Removing one cherry or chocolate shifts the saved positions of later copies.
     useLayoutEffect(() => placement.register(id, root.current, model.bounds, topOnly, layout, model.contacts, model.upright),
@@ -203,7 +205,7 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
         <group ref={root} name={id} dispose={null}
             onPointerDown={readOnly ? undefined : (event) => {
                 if (event.isPrimary === false || (event.button !== 0 && event.pointerType !== "touch")) return;
-                if (asset === "ball1" || asset === "balls" || placement.entries?.get(id)?.stake) {
+                if (rose || asset === "ball1" || asset === "balls" || placement.entries?.get(id)?.stake) {
                     return placement.pointerDown(id, event);
                 }
                 event.stopPropagation();
@@ -236,11 +238,6 @@ export function CakeDecorations({ placement, surface, readOnly }) {
     const state = useCustomization();
     const { selectedDecorations, activeDecoration, cakeTheme, toppingLayout } = state;
     const theme = themeAssets[cakeTheme] || themeAssets.birthday;
-    useEffect(() => {
-        if (readOnly || !window.requestIdleCallback) return;
-        const handle = window.requestIdleCallback(() => theme.forEach(preloadCakeAsset));
-        return () => window.cancelIdleCallback(handle);
-    }, [theme, readOnly]);
 
     const copies = new Map();
     const items = selectedDecorations.filter((id) => secondary.has(id) || theme.includes(id))
