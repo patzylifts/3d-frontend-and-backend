@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import draco3d from "draco3d";
 import { Box3, BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Raycaster, Vector3 } from "three";
 import { buildSurfaceScatter } from "../src/utils/scatterPlacement.js";
+import { buildStrawberryFruit, createCreamSurface } from "../src/components/cake/strawberryCream.js";
 import { readSurface } from "../src/utils/toppingDragController.js";
 
 // Decode the shipped assets without changing the application's Draco loader.
@@ -62,6 +63,7 @@ function loadAsset(id) {
 
 const nuts = loadAsset("nuts");
 const sprinkles = loadAsset("sprinkles");
+const strawberry = loadAsset("strawberry_cream");
 for (const shape of ["round", "rectangle", "heart"]) {
     for (const count of shape === "heart" ? [1] : [1, 2, 3, 4]) {
       for (const drip of shape === "heart" ? [false] : [false, true]) {
@@ -82,6 +84,23 @@ for (const shape of ["round", "rectangle", "heart"]) {
             const surface = readSurface(cake, group, shape === "round", count);
             const tiers = surface.ledges.tiers || [surface];
             assert.equal(tiers.length, count);
+            const top = createCreamSurface(surface);
+            const fruit = buildStrawberryFruit(strawberry, top);
+            const cap = new Box3().setFromObject(top.cream);
+            assert.ok(cap.min.y > surface.topY - 0.1 && cap.max.y > surface.topY);
+            for (const edge of ["min", "max"]) {
+                assert.ok(Math.abs(cap[edge].x - surface[edge + "X"]) < 0.02);
+                assert.ok(Math.abs(cap[edge].z - surface[edge + "Z"]) < 0.02);
+            }
+            assert.ok(fruit.children[1].count >= 6);
+            for (const piece of fruit.children) {
+                assert.ok(piece.geometry.attributes.uv.count > 0);
+                piece.geometry.computeBoundingBox();
+                assert.ok(piece.geometry.boundingBox.min.y < 0 && piece.geometry.boundingBox.max.y > 0);
+            }
+            fruit.dispose();
+            top.cream.geometry.dispose();
+            top.cream.material.dispose();
             const scatter = buildSurfaceScatter(sprinkles, surface, "sprinkles", group);
             const originalMaterials = new Set();
             sprinkles.traverse((mesh) => { if (mesh.isMesh) originalMaterials.add(mesh.material); });

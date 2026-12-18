@@ -141,6 +141,9 @@ export const DECORATION_OPTIONS = [
     { id: "ginko_leaf", label: "Ginkgo Leaf", themeGroup: "All Themes" },
     { id: "cute_flower", label: "White Flower", themeGroup: "All Themes" },
     { id: "giftbox", label: "Gift Box", themeGroup: "All Themes", max: 5 },
+    { id: "heart_topper", label: "Heart Topper", themeGroup: "All Themes", max: 5 },
+    { id: "star_topper", label: "Star Topper", themeGroup: "All Themes", max: 5 },
+    { id: "strawberry_cream", label: "Strawberry and Cream", themeGroup: "All Themes" },
     { id: "mini_liquor", label: "Small Bottle", themeGroup: "All Themes", max: 5 },
     { id: "hershey_kisses", label: "Chocolate Kiss", themeGroup: "All Themes", max: 12 },
     { id: "ribbon", label: "Bow Ribbon", themeGroup: "All Themes" },
@@ -154,6 +157,7 @@ export const DECORATION_OPTIONS = [
 export const BUTTERFLY_COLORS = { red: "#D91F36", purple: "#8B3BC6", pink: "#F361A6" };
 export const GIFT_BOX_COLORS = { Red: "#E63946", Yellow: "#F4D35E", Blue: "#3A86FF", White: "#FFFFFF", Black: "#111111" };
 export const giftBoxColor = color => Object.values(GIFT_BOX_COLORS).includes(color) ? color : GIFT_BOX_COLORS.Red;
+export const isShapeTopper = id => id === "heart_topper" || id === "star_topper";
 export const ROSE_COLORS = { Red: "#C81D25", White: "#F8F6F0", Yellow: "#F4C430", Pink: "#F283A6" };
 export const isRose = id => id === "flower1" || id === "flower2";
 export const roseColor = (id, color) => Object.values(ROSE_COLORS).includes(color)
@@ -326,7 +330,6 @@ export const CustomizationProvider = (props) => {
         () => hydrateChocolateLayouts(initialState?.topping_layout?.chocolate)
     );
     const [balls, setBalls] = useState(!!initialState?.has_balls);
-    const [nuts, setNuts] = useState(!!initialState?.has_nuts);
     const [cherry, setCherry] = useState(!!initialState?.has_cherry);
     const [cherryLayouts, setCherryLayouts] = useState(
         () => hydrateCherryLayouts(initialState)
@@ -397,6 +400,10 @@ export const CustomizationProvider = (props) => {
     const [selectedDecorations, setSelectedDecorations] = useState(
         () => getInitialSelectedDecorations(initialState)
     );
+    const strawberryCream = selectedDecorations.includes("strawberry_cream");
+    const [nutsSelected, setNutsSelected] = useState(!!initialState?.has_nuts && !strawberryCream);
+    const nuts = nutsSelected && !strawberryCream;
+    const setNuts = value => setNutsSelected(!strawberryCream && value);
     const [activeDecoration, setActiveDecoration] = useState(
         () => {
             const selected = getInitialSelectedDecorations(initialState);
@@ -444,7 +451,8 @@ export const CustomizationProvider = (props) => {
         });
     };
     const setSelectedDecoration = (decoration) => {
-        if (decoration === "giftbox" || decoration === "ball1" || isRose(decoration)) trimCopies(decoration, 0);
+        if (decoration === "strawberry_cream") setNuts(false);
+        if (decoration === "giftbox" || decoration === "ball1" || isRose(decoration) || isShapeTopper(decoration)) trimCopies(decoration, 0);
         if (OCCASION_TOPPER_IDS.has(decoration) && !OCCASION_TOPPERS_BY_THEME[cakeTheme]?.has(decoration)) return;
         if (OCCASION_TOPPER_IDS.has(decoration) && TOPPER_DECORATION_IDS.has(decoration)) trimCopies(decoration, 0);
         setSelectedDecorations((previous) => {
@@ -463,7 +471,7 @@ export const CustomizationProvider = (props) => {
         const max = DECORATION_OPTIONS.find(option => option.id === id)?.max;
         if (!max || !selectedDecorations.includes(id)) return;
         const count = Math.min(max, Math.max(1, Math.trunc(Number(value)) || 1));
-        if (id === "giftbox" || id === "ball1" || isRose(id)) trimCopies(id, count);
+        if (id === "giftbox" || id === "ball1" || isRose(id) || isShapeTopper(id)) trimCopies(id, count);
         // Keep one price key per piece. Only scene instances need unique IDs.
         setSelectedDecorations(previous => [
             ...previous.filter(key => key !== id), ...Array(count).fill(id),
@@ -520,8 +528,9 @@ export const CustomizationProvider = (props) => {
         const asset = decoration.split("-")[0];
         setDecorationTransforms(previous => {
             let next = transform;
-            if (asset === "giftbox") {
+            if (asset === "giftbox" || isShapeTopper(asset)) {
                 next = { ...previous[decoration], ...transform, color: giftBoxColor(transform.color ?? previous[decoration]?.color) };
+                if (isShapeTopper(asset)) next.size = next.size === "medium" ? "medium" : "small";
             } else if (isRose(asset)) {
                 next = { ...previous[decoration], ...transform };
                 next.color = roseColor(asset, next.color);
@@ -948,6 +957,7 @@ export const CustomizationProvider = (props) => {
                 selectedDecoration,
                 setSelectedDecoration,
                 selectedDecorations,
+                strawberryCream,
                 setDecorationCount,
                 butterflyColors,
                 setButterflyColor,

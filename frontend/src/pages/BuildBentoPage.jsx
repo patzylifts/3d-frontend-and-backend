@@ -25,6 +25,7 @@ import {
     Cookie,
     Sparkles,
     Wheat,
+    Dessert,
     Cherry,
     Dices,
     ShoppingCart,
@@ -36,6 +37,7 @@ import {
     Check,
     HandGrab,
     Heart,
+    Star,
     Leaf,
     Flower2,
     Gift,
@@ -209,7 +211,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         candle, setCandle,
         chocolate, setChocolate,
         balls, setBalls,
-        nuts, setNuts,
+        nuts, setNuts, strawberryCream,
         cherry, setCherry,
         sprinkles, setSprinkles,
         generateRandomCake,
@@ -763,12 +765,13 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         ginko_leaf: Leaf, cute_flower: Flower2, giftbox: Gift, mini_liquor: Wine,
                         hershey_kisses: Candy, ribbon: Ribbon, oreo: Cookie, flower1: Flower2,
                         flower2: Flower2, butterfly: PiButterfly, ball1: Circle,
+                        heart_topper: Heart, star_topper: Star, strawberry_cream: Dessert,
                     };
                     const groups = [
                         ["Celebration Toppers", themeDecorations.map(({ id }) => id)],
                         ["Flowers & Nature", ["flower1", "flower2", "cute_flower", "ginko_leaf", "butterfly"]],
-                        ["Candles & Accents", ["candle", "giftbox", "ribbon", "mini_liquor", "ball1", "balls"]],
-                        ["Chocolates & Toppings", ["chocolate", "hershey_kisses", "oreo", "cherry", "nuts", "sprinkles"]],
+                        ["Accents & Decorations", ["candle", "giftbox", "ribbon", "mini_liquor", "ball1", "balls", "heart_topper", "star_topper"]],
+                        ["Chocolates & Toppings", ["chocolate", "hershey_kisses", "oreo", "cherry", "nuts", "sprinkles", "strawberry_cream"]],
                     ];
                     const cards = new Map();
                     const renderToggle = ({ id, label, Icon, isOn, onClick, onPointerDown }) => (
@@ -785,7 +788,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         >
                             <span className="flex items-center gap-2 min-w-0 flex-1 max-[420px]:gap-1">
                                 <Icon className="w-3.5 h-3.5 shrink-0" />
-                                <span className={`min-w-0 text-left ${id === "happy_anniv_topper" ? "text-[11px] leading-3 tracking-tight" : "text-xs leading-tight"}`}>{label}</span>
+                                <span className={`min-w-0 text-left ${id === "happy_anniv_topper" || id === "strawberry_cream" ? "text-[11px] leading-3 tracking-tight" : "text-xs leading-tight"}`}>{label}</span>
                             </span>
                             <span className={`inline-flex items-center justify-center shrink-0 whitespace-nowrap w-8 max-[420px]:w-7 h-5 rounded text-[10px] uppercase font-bold tracking-wider ${isOn ? "bg-[#C05A11] text-white" : "bg-[#E6CCA2] text-[#6E473B]"}`}>
                                 {loadingDecorations.some(key => key.split("-")[0] === id)
@@ -814,6 +817,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         { label: "Sprinkles", Icon: Sparkles, value: sprinkles, set: setSprinkles },
                     ]) {
                         const key = label.toLowerCase();
+                        if (key === "nuts" && strawberryCream) continue;
                         cards.set(key, renderToggle({
                             id: key, label, Icon, isOn: value,
                             onClick: () => {

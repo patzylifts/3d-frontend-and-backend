@@ -232,7 +232,9 @@ export function createDecorationPlacement(current, store, invalidate) {
         const clamped = overhang ? Math.min(inner, rim(tier, 0) - 0.03) : Math.max(inner, Math.min(distance, outer));
         const origin = center.clone().addScaledVector(direction, clamped).setY(surface.topY + 1);
         if (searching && blocked(item, origin.clone().setY(tier.topY), angle, scale)) return null;
-        const hit = overhang ? cast(origin, new Vector3(0, -1, 0))
+        // The stick can be offset from the head's center. Probe its actual foot on narrow ledges.
+        const hit = item.shapeTopper ? contactHit(body, origin, angle, tier, scale)
+            : overhang ? cast(origin, new Vector3(0, -1, 0))
             : contactHit(body, origin, angle, tier, scale, item.fitLedge);
         if (!hit || hit.normal.y < 0.65 || Math.abs(hit.point.y - tier.topY) > 0.08) {
             return topHit(point, item, angle, searching);
@@ -265,6 +267,10 @@ export function createDecorationPlacement(current, store, invalidate) {
     }
 
     function blocked(item, point, angle, scale = 1) {
+        if (surface.fruit && Math.abs(point.y - surface.topY) < 0.08) {
+            const radius = item.stake ? Math.hypot(item.stake.halfX, item.stake.halfZ) : item.margin * scale;
+            if (surface.fruit.some(f => Math.hypot(point.x - f.position.x, point.z - f.position.z) < f.radius + radius)) return true;
+        }
         for (const other of entries.values()) {
             if (overlaps(item, point, angle, other, scale)) return true;
         }
@@ -474,10 +480,11 @@ export function createDecorationPlacement(current, store, invalidate) {
             const point = preferred ? new Vector3(...preferred) : layout ? pointFromBoard(layout.x, layout.y, placementBoard(id)) : center.clone();
             const asset = id.split("-")[0];
             const rose = asset === "flower1" || asset === "flower2";
-            const resizable = rose || asset === "butterfly" || asset === "ball1";
+            const shapeTopper = asset === "heart_topper" || asset === "star_topper";
+            const resizable = rose || shapeTopper || asset === "butterfly" || asset === "ball1";
             const round = cherry || asset === "ball1";
-            const item = { id, root, topOnly, layout, cherry, round, rose, sphere: new Sphere(),
-                ...dimensions(bounds, contacts, round), fitLedge: fitToLedge.has(asset),
+            const item = { id, root, topOnly, layout, cherry, round, rose, shapeTopper, sphere: new Sphere(),
+                ...dimensions(bounds, contacts, round), fitLedge: shapeTopper || fitToLedge.has(asset),
                 upright: upright && { ...upright, ...dimensions(upright.bounds, upright.contacts) },
                 asset, resizable, sizeScale: resizable ? sizeScale(saved?.size, asset) : 1 };
             item.stake = measureStake(item);

@@ -1,7 +1,7 @@
 import { useRef, useSyncExternalStore } from "react";
 import { DndContext, KeyboardSensor, MouseSensor, TouchSensor, useDraggable, useSensor, useSensors } from "@dnd-kit/core";
 import { Check, ChevronDown, Minus, Plus } from "lucide-react";
-import { BALL_IDS, BUTTERFLY_COLORS, GIFT_BOX_COLORS, giftBoxColor, isRose, ROSE_COLORS,
+import { BALL_IDS, BUTTERFLY_COLORS, GIFT_BOX_COLORS, giftBoxColor, isRose, isShapeTopper, ROSE_COLORS,
     roseColor, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
 import { normalizeChocolateRotation } from "../../utils/chocolateRotation";
 import { useToppingDragMarker, useToppingDragStore } from "../ToppingDragControls";
@@ -9,6 +9,7 @@ import { useToppingDragMarker, useToppingDragStore } from "../ToppingDragControl
 const codes = {
     birthday_topper1: "BT1", birthday_topper2: "BT2", wedding_topper: "WT", happy_anniv_topper: "AT",
     love_topper: "LT", congrats_topper: "CT", figurine: "F", ginko_leaf: "GL", cute_flower: "WF",
+    heart_topper: "HT", star_topper: "ST",
     giftbox: "G", mini_liquor: "L", hershey_kisses: "K", ribbon: "BR", oreo: "O", flower1: "R1-",
     flower2: "R2-", butterfly: "BF", ball1: "GB", chocolate: "C", cherry: "CH", balls: "B", candle: "CA",
 };
@@ -172,16 +173,18 @@ function pieceInfo(state, group, id, index) {
     const { asset, label, max } = group;
     const transform = state.decorationTransforms[id];
     const rose = isRose(asset);
+    const shapeTopper = isShapeTopper(asset);
+    const giftPalette = asset === "giftbox" || shapeTopper;
     const layout = asset === "chocolate" ? state.chocolateLayouts[index] : state.toppingLayout[id];
-    const sizes = rose || asset === "ball1" || asset === "butterfly" ? ["small", "medium"]
+    const sizes = rose || shapeTopper || asset === "ball1" || asset === "butterfly" ? ["small", "medium"]
         : ["candle", "chocolate", "balls"].includes(asset) ? Object.keys(TOPPING_SIZES) : null;
-    const size = sizes?.length === 2 ? transform?.size ?? (rose ? "small" : "medium") : sizes && layout?.size;
-    const palette = rose ? ROSE_COLORS : asset === "giftbox" ? GIFT_BOX_COLORS
+    const size = sizes?.length === 2 ? transform?.size ?? (rose || shapeTopper ? "small" : "medium") : sizes && layout?.size;
+    const palette = rose ? ROSE_COLORS : giftPalette ? GIFT_BOX_COLORS
         : asset === "butterfly" ? BUTTERFLY_COLORS : null;
     const metal = asset === "candle" ? state.candleMetal
         : TOPPER_DECORATION_IDS.has(asset) ? state.decorationMetals[asset] || "gold" : null;
     const color = rose ? roseColor(asset, transform?.color)
-        : asset === "giftbox" ? giftBoxColor(transform?.color)
+        : giftPalette ? giftBoxColor(transform?.color)
         : asset === "butterfly" ? BUTTERFLY_COLORS[state.butterflyColors[id] || "red"]
         : metals[metal] || typeColors[asset] || group.color;
     const colorName = palette ? Object.keys(palette).find(name => palette[name] === color) : metal;
@@ -189,7 +192,7 @@ function pieceInfo(state, group, id, index) {
         .filter(Boolean).join(" · ") || "Fixed size";
     return { id, asset, index, sizes, size, palette, color, metal, summary, layout,
         code: codes[asset] + (max ? String(index + 1) : ""),
-        label: rose ? `${label} · Piece ${index + 1}` : max ? `${label} ${index + 1}` : label };
+        label: rose || shapeTopper ? `${label} · Piece ${index + 1}` : max ? `${label} ${index + 1}` : label };
 }
 
 function PieceRow({ piece }) {
@@ -297,7 +300,9 @@ export default function CustomizedDecorations({ options }) {
                     </label>}
                 </div>
                 {codes[asset] ? pieces.filter(piece => piece.asset === asset).map(piece => <PieceRow key={piece.id} piece={piece} />)
-                    : <p className="font-normal">Scattered across the exposed tiers.</p>}
+                    : <p className="font-normal">{asset === "strawberry_cream"
+                        ? "Covers the top tier. Includes pistachios."
+                        : "Scattered across the exposed tiers."}</p>}
             </section>
         ))}
     </div>;

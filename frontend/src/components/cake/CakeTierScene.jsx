@@ -3,6 +3,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { createCakeMaterials, loadCakeTexture, prepareCakeUVs } from "./cakeTextures";
 import { createDripGeometry } from "./dripGeometry";
+import { createCreamSurface } from "./strawberryCream";
 import WaferPaper from "./WaferPaper";
 import { useCustomization } from "../../contexts/Customization";
 import CakeInscription from "../CakeInscription";
@@ -186,6 +187,7 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
     }, [scene, studio]);
 
     const [surface, setSurface] = useState(null);
+    const [toppingSurface, setToppingSurface] = useState(null);
     const placement = useDecorationPlacement({ cakeGroupRef, controlsRef, customization, readOnlyToppings });
     const toppingDrag = useToppingDragPlacement({
         scene, cakeGroupRef, controlsRef, state: customization, readOnly: readOnlyToppings, placement,
@@ -194,10 +196,19 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
         toppingDrag.reconcile(true);
         const next = toppingDrag.surface;
         if (!Number.isFinite(next?.topY)) throw new Error("Missing cake surface");
-        placement.setSurface(next);
+        const top = customization.strawberryCream ? createCreamSurface(next) : next;
+        if (top.cream) cakeGroupRef.current.add(top.cream);
+        placement.setSurface(top);
+        setToppingSurface(top);
         setSurface(next);
         onReady?.(true);
-    }, [scene, form, selectedTierIndex, selectedSize, designStyle,
+        return () => {
+            if (!top.cream) return;
+            top.cream.removeFromParent();
+            top.cream.geometry.dispose();
+            top.cream.material.dispose();
+        };
+    }, [scene, form, selectedTierIndex, selectedSize, designStyle, customization.strawberryCream,
         toppingDrag, placement, onReady, cakeGroupRef]);
 
     const finish = cakeTexture.applied;
@@ -257,10 +268,10 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
         };
     }, [surface, toppingDrag, bodies, cakeTexture.maps, tinted, tierColors, cakeColor, selectedTierIndex, designStyle, studio, matte]);
 
-    const activeTierBounds = useMemo(() => surface && new THREE.Box3(
-        new THREE.Vector3(surface.minX, surface.topY, surface.minZ),
-        new THREE.Vector3(surface.maxX, surface.topY, surface.maxZ)
-    ), [surface]);
+    const activeTierBounds = useMemo(() => toppingSurface && new THREE.Box3(
+        new THREE.Vector3(toppingSurface.minX, toppingSurface.topY, toppingSurface.minZ),
+        new THREE.Vector3(toppingSurface.maxX, toppingSurface.topY, toppingSurface.maxZ)
+    ), [toppingSurface]);
     const inscriptionDragging = useRef(false);
     useFrame((_, delta) => {
         if (autoSpin && cakeGroupRef.current && !placement.isDragging.current && !inscriptionDragging.current) {
@@ -278,7 +289,7 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
             />
             {surface && designStyle === "wafer_paper" && form !== 3 &&
                 <WaferPaper surface={surface} cakeGroupRef={cakeGroupRef} />}
-            {surface && <CakeDecorations placement={placement} surface={surface} readOnly={readOnlyToppings} />}
+            {toppingSurface && <CakeDecorations placement={placement} surface={toppingSurface} readOnly={readOnlyToppings} />}
             {surface && <CakeInscription
                 selectedTierIndex={selectedTierIndex}
                 text={inscriptionText}

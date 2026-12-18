@@ -9,6 +9,7 @@ import { getTransformedToppingBox } from "../../utils/toppingDragPlacement";
 import { createDecorationPlacement } from "../../utils/decorationPlacement";
 import { getChocolateQuaternion } from "../../utils/chocolateRotation";
 import { buildSurfaceScatter } from "../../utils/scatterPlacement";
+import { buildStrawberryFruit } from "./strawberryCream";
 import { clearCakeAsset, useCakeAsset } from "./cakeAssets";
 
 const themeAssets = {
@@ -97,16 +98,20 @@ function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
         if (node.children.length === 2) node.remove(node.children[1]);
         node.quaternion.copy(getChocolateQuaternion(rotation, [2.87, -0.55, -2.38]));
     }
-    const contacts = [];
+    let contacts = [];
     const bounds = getTransformedToppingBox(object, null, contacts);
     const extent = bounds.getSize(new THREE.Vector3());
     const footprint = Math.hypot(extent.x, extent.z);
     // Fit five copies of each rose and butterfly while keeping each model intact.
     const rose = asset === "flower1" || asset === "flower2";
+    const shapeTopper = asset === "heart_topper" || asset === "star_topper";
     const maxSpan = heartTopper ? 0.5 : asset === "butterfly" ? 0.21 : 0.72;
-    const scale = rose ? width * 0.34 / footprint
+    const scale = shapeTopper ? width * 0.16 / footprint
+        : rose ? width * 0.34 / footprint
         : Math.min(asset === "butterfly" ? 0.32 : TOPPING_SIZES[size] || 1, width * maxSpan / footprint);
     const pivot = bounds.getCenter(new THREE.Vector3()).setY(bounds.min.y);
+    // Only the bottom of the stick touches the cake, even when the head overhangs a ledge.
+    if (shapeTopper) contacts = contacts.filter(point => point.y === bounds.min.y);
     for (const contact of contacts) contact.sub(pivot).multiplyScalar(scale);
     object.position.copy(pivot).multiplyScalar(-scale);
     object.scale.setScalar(scale);
@@ -117,7 +122,14 @@ function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
     object.traverse((mesh) => {
         if (!mesh.isMesh) return;
         mesh.castShadow = mesh.receiveShadow = true;
-        if (asset === "ball1") {
+        if (shapeTopper) {
+            // The heart GLB reverses the node names. Both sticks use the same oak material.
+            const wood = mesh.material.name.includes("WoodVeneerOak");
+            mesh.material = new THREE.MeshStandardMaterial(wood
+                ? { name: "stick", color: "#C19A6B", roughness: 0.85, metalness: 0 }
+                : { name: "shape", roughness: 0.45, metalness: 0.1, envMapIntensity: 0.45 });
+            materials.push(mesh.material);
+        } else if (asset === "ball1") {
             mesh.material = new THREE.MeshStandardMaterial({
                 color: "#D4AF37", metalness: 0.9, roughness: 0.25, envMapIntensity: 0.65,
             });
@@ -157,15 +169,13 @@ function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
         return { object: holder, bounds, materials, contacts,
             upright: { holder, offset, bounds: edge, contacts: edgeContacts } };
     }
-    return { object, bounds, materials, contacts };
+    return { object, bounds, materials, contacts, shapeTopper };
 }
 
 function Decoration({ id, asset, surface, placement, layout, quantity, number, metal, selected, readOnly }) {
     const gltf = useCakeAsset(asset);
     const { setActiveDecoration, butterflyColors, decorationTransforms } = useCustomization();
     const rose = asset === "flower1" || asset === "flower2";
-    const color = rose ? roseColor(asset, decorationTransforms[id]?.color)
-        : asset === "giftbox" && giftBoxColor(decorationTransforms[id]?.color);
     const studio = useThree(state => state.scene);
     const butterflyColor = butterflyColors?.[id];
     const root = useRef();
@@ -174,12 +184,15 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
     const heartTopper = topOnly && surface.meshes.some((mesh) => mesh.userData.cakeBaseShape === "heart");
     const model = useMemo(() => buildModel(asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper),
         [asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper]);
+    const color = rose ? roseColor(asset, decorationTransforms[id]?.color)
+        : (asset === "giftbox" || model.shapeTopper) && giftBoxColor(decorationTransforms[id]?.color);
     useLayoutEffect(() => () => model.materials.forEach(material => material.dispose()), [model]);
     useLayoutEffect(() => {
         if (asset === "ball1") model.materials.forEach(material => { material.envMap = studio.environment; });
         if (color) model.materials.forEach(material => {
+            if (model.shapeTopper && material.name !== "shape") return;
             material.color.set(color);
-            if (rose) material.envMap = studio.environment;
+            if (rose || model.shapeTopper) material.envMap = studio.environment;
         });
     }, [asset, model, color, rose, studio]);
     useLayoutEffect(() => {
@@ -205,7 +218,7 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
         <group ref={root} name={id} dispose={null}
             onPointerDown={readOnly ? undefined : (event) => {
                 if (event.isPrimary === false || (event.button !== 0 && event.pointerType !== "touch")) return;
-                if (rose || asset === "ball1" || asset === "balls" || placement.entries?.get(id)?.stake) {
+                if (rose || model.shapeTopper || asset === "ball1" || asset === "balls" || placement.entries?.get(id)?.stake) {
                     return placement.pointerDown(id, event);
                 }
                 event.stopPropagation();
@@ -223,12 +236,16 @@ function SurfaceScatter({ id, surface }) {
     const { invalidate } = useThree();
     useLayoutEffect(() => {
         const parent = root.current;
-        const model = buildSurfaceScatter(gltf.scene, surface, id, parent.parent);
+        if (id === "strawberry_cream" && !surface.cream) return;
+        const model = id === "strawberry_cream"
+            ? buildStrawberryFruit(gltf.scene, surface)
+            : buildSurfaceScatter(gltf.scene, surface, id, parent.parent);
         parent.add(model);
         invalidate();
         return () => {
             parent.remove(model);
-            model.traverse((mesh) => mesh.geometry?.dispose());
+            if (id === "strawberry_cream") model.dispose();
+            else model.traverse((mesh) => mesh.geometry?.dispose());
         };
     }, [gltf, surface, id, invalidate]);
     return <group ref={root} name={id} dispose={null} />;
@@ -268,7 +285,7 @@ export function CakeDecorations({ placement, surface, readOnly }) {
                 toast.error("Couldn’t load the decoration. Select it again to retry.");
             }}>
                 <Suspense fallback={<Loading id={item.id} />}>
-                    {item.id === "nuts" || item.id === "sprinkles"
+                    {item.id === "nuts" || item.id === "sprinkles" || item.id === "strawberry_cream"
                         ? <SurfaceScatter id={item.id} surface={surface} />
                         : <Decoration {...item} selected={activeDecoration === item.id}
                             surface={surface} placement={placement} readOnly={readOnly} />}

@@ -48,6 +48,23 @@ function createBuilder(initialState) {
     return { ...exports, render, select };
 }
 
+test("Strawberry and Cream excludes added nuts without changing tier flavors", () => {
+    const builder = createBuilder({ has_nuts: true, has_sprinkles: true });
+    const flavors = saveDesign(builder).tier_flavors;
+    builder.render().setSelectedDecoration("strawberry_cream");
+    builder.render().setNuts(true);
+    const saved = saveDesign(builder);
+    assert.equal(saved.has_nuts, false);
+    assert.equal(saved.has_sprinkles, true);
+    assert.deepEqual(saved.tier_flavors, flavors);
+    const restored = createBuilder({ ...saved, has_nuts: true });
+    assert.equal(restored.render().strawberryCream, true);
+    assert.equal(restored.render().nuts, false);
+    restored.render().setSelectedDecoration("strawberry_cream");
+    restored.render().setNuts(true);
+    assert.equal(restored.render().nuts, true);
+});
+
 test("cherries discard saved sizes, ignore size edits, and save only their fixed-size placements", () => {
     const legacy = { x: 61, y: 42, position: [0.2, 1.2, 0.3], size: "large" };
     for (const cherry of [legacy, [legacy]]) {
