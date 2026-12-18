@@ -230,22 +230,25 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
     </>;
 }
 
+function StrawberryFruit({ surface }) {
+    const scene = useThree(state => state.scene);
+    const fruit = useMemo(() => surface.cream && buildStrawberryFruit(scene, surface), [scene, surface]);
+    useLayoutEffect(() => () => fruit?.dispose(), [fruit]);
+    return fruit ? <primitive name="strawberry_cream" object={fruit} dispose={null} /> : null;
+}
+
 function SurfaceScatter({ id, surface }) {
     const gltf = useCakeAsset(id);
     const root = useRef();
     const { invalidate } = useThree();
     useLayoutEffect(() => {
         const parent = root.current;
-        if (id === "strawberry_cream" && !surface.cream) return;
-        const model = id === "strawberry_cream"
-            ? buildStrawberryFruit(gltf.scene, surface)
-            : buildSurfaceScatter(gltf.scene, surface, id, parent.parent);
+        const model = buildSurfaceScatter(gltf.scene, surface, id, parent.parent);
         parent.add(model);
         invalidate();
         return () => {
             parent.remove(model);
-            if (id === "strawberry_cream") model.dispose();
-            else model.traverse((mesh) => mesh.geometry?.dispose());
+            model.traverse((mesh) => mesh.geometry?.dispose());
         };
     }, [gltf, surface, id, invalidate]);
     return <group ref={root} name={id} dispose={null} />;
@@ -285,7 +288,8 @@ export function CakeDecorations({ placement, surface, readOnly }) {
                 toast.error("Couldn’t load the decoration. Select it again to retry.");
             }}>
                 <Suspense fallback={<Loading id={item.id} />}>
-                    {item.id === "nuts" || item.id === "sprinkles" || item.id === "strawberry_cream"
+                    {item.id === "strawberry_cream" ? <StrawberryFruit surface={surface} />
+                        : item.id === "nuts" || item.id === "sprinkles"
                         ? <SurfaceScatter id={item.id} surface={surface} />
                         : <Decoration {...item} selected={activeDecoration === item.id}
                             surface={surface} placement={placement} readOnly={readOnly} />}

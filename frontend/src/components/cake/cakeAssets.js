@@ -26,7 +26,9 @@ export function cakeBaseId(form, tierIndex, designStyle) {
 }
 
 export const useCakeAsset = (id) => useGLTF(url(id), false, false, configure);
-export const preloadCakeAsset = (id) => useGLTF.preload(url(id), false, false, configure);
+export const preloadCakeAsset = (id) => {
+    if (id !== "strawberry_cream") return useGLTF.preload(url(id), false, false, configure);
+};
 export function clearCakeAsset(id) {
     useGLTF.clear(url(id));
     retries.set(id, (retries.get(id) || 0) + 1);
