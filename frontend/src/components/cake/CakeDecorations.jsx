@@ -222,7 +222,7 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
                     return placement.pointerDown(id, event);
                 }
                 event.stopPropagation();
-                setActiveDecoration(id);
+                setActiveDecoration(id, { source: "3d" });
             }}>
             <primitive object={model.object} />
         </group>
@@ -230,14 +230,14 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
     </>;
 }
 
-function StrawberryFruit({ surface }) {
+function StrawberryFruit({ surface, onSelect }) {
     const scene = useThree(state => state.scene);
     const fruit = useMemo(() => surface.cream && buildStrawberryFruit(scene, surface), [scene, surface]);
     useLayoutEffect(() => () => fruit?.dispose(), [fruit]);
-    return fruit ? <primitive name="strawberry_cream" object={fruit} dispose={null} /> : null;
+    return fruit ? <primitive name="strawberry_cream" object={fruit} dispose={null} onClick={onSelect} /> : null;
 }
 
-function SurfaceScatter({ id, surface }) {
+function SurfaceScatter({ id, surface, onSelect }) {
     const gltf = useCakeAsset(id);
     const root = useRef();
     const { invalidate } = useThree();
@@ -251,13 +251,18 @@ function SurfaceScatter({ id, surface }) {
             model.traverse((mesh) => mesh.geometry?.dispose());
         };
     }, [gltf, surface, id, invalidate]);
-    return <group ref={root} name={id} dispose={null} />;
+    return <group ref={root} name={id} dispose={null} onClick={onSelect} />;
 }
 
 export function CakeDecorations({ placement, surface, readOnly }) {
     const state = useCustomization();
     const { selectedDecorations, activeDecoration, cakeTheme, toppingLayout } = state;
     const theme = themeAssets[cakeTheme] || themeAssets.birthday;
+    const selectFixed = readOnly ? undefined : (event) => {
+        if (event.delta > 4 || event.button !== 0) return;
+        event.stopPropagation();
+        state.setActiveDecoration(event.eventObject.name, { source: "3d" });
+    };
 
     const copies = new Map();
     const items = selectedDecorations.filter((id) => secondary.has(id) || theme.includes(id))
@@ -288,9 +293,9 @@ export function CakeDecorations({ placement, surface, readOnly }) {
                 toast.error("Couldn’t load the decoration. Select it again to retry.");
             }}>
                 <Suspense fallback={<Loading id={item.id} />}>
-                    {item.id === "strawberry_cream" ? <StrawberryFruit surface={surface} />
+                    {item.id === "strawberry_cream" ? <StrawberryFruit surface={surface} onSelect={selectFixed} />
                         : item.id === "nuts" || item.id === "sprinkles"
-                        ? <SurfaceScatter id={item.id} surface={surface} />
+                        ? <SurfaceScatter id={item.id} surface={surface} onSelect={selectFixed} />
                         : <Decoration {...item} selected={activeDecoration === item.id}
                             surface={surface} placement={placement} readOnly={readOnly} />}
                 </Suspense>

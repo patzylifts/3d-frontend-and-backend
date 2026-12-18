@@ -532,7 +532,7 @@ export function createDecorationPlacement(current, store, invalidate) {
             const item = entries.get(id);
             if (!begin(item, event)) return;
             event.stopPropagation();
-            current().customization.setActiveDecoration(id);
+            current().customization.setActiveDecoration(id, { source: "3d" });
             if (item.topOnly) {
                 const origin = pointerHit(event, true)?.point;
                 drag.offset = origin ? item.hit.point.clone().sub(origin) : new Vector3();

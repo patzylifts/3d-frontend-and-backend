@@ -6,7 +6,7 @@ import { OrbitControls, ContactShadows } from "@react-three/drei";
 import CustomizedDecorations from "../components/cake/CustomizedDecorations";
 import { useLocation, useNavigate } from "react-router-dom";
 import * as THREE from "three";
-import { CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, FLAVOR_OPTIONS, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, useCustomization } from "../contexts/Customization";
+import { BALL_IDS, CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, FLAVOR_OPTIONS, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPING_OPTIONS, useCustomization } from "../contexts/Customization";
 import { PiButterfly } from "react-icons/pi";
 import { useCart } from "../context/CartContext";
 import CakeModel, { TierLoadingFallback } from "../components/cake/CakeModel";
@@ -47,6 +47,11 @@ import {
     PartyPopper,
     Crown,
     ChevronDown,
+    ChevronUp,
+    ArrowRight,
+    LayoutGrid,
+    SlidersHorizontal,
+    X,
     LoaderCircle,
 } from "lucide-react";
 import './BuildBentoPage.css';
@@ -162,10 +167,15 @@ function ConfiguratorSection({
     title,
     isOpen,
     onToggle,
+    allowSticky = false,
+    sectionRef,
     children,
 }) {
     return (
-        <section className="rounded-xl bg-[#FDF6E2] border border-[#ECD9B4] shadow-sm overflow-hidden">
+        <section
+            ref={sectionRef}
+            className={`rounded-xl bg-[#FDF6E2] border border-[#ECD9B4] shadow-sm ${allowSticky ? "overflow-clip" : "overflow-hidden"}`}
+        >
             <button
                 type="button"
                 onClick={onToggle}
@@ -193,6 +203,180 @@ function ConfiguratorSection({
     );
 }
 
+function LivePriceBar({ breakdown, tierLabel, selectedSize, decorationLabels, pricingLoading, pricingError, onReviewOrder }) {
+    const [showDetails, setShowDetails] = useState(false);
+    const [priceHighlighted, setPriceHighlighted] = useState(false);
+    const previousTotalRef = useRef(breakdown.total);
+    const highlightTimerRef = useRef(null);
+    const containerRef = useRef(null);
+    const detailsButtonRef = useRef(null);
+
+    useEffect(() => {
+        if (previousTotalRef.current === breakdown.total) return;
+        previousTotalRef.current = breakdown.total;
+        setPriceHighlighted(true);
+        if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = setTimeout(() => {
+            setPriceHighlighted(false);
+            highlightTimerRef.current = null;
+        }, 650);
+    }, [breakdown.total]);
+
+    useEffect(() => () => {
+        if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    }, []);
+
+    useEffect(() => {
+        if (!showDetails) return;
+        containerRef.current?.querySelector("#live-price-breakdown")?.focus({ preventScroll: true });
+        const closeOnOutsideClick = (event) => {
+            if (!containerRef.current?.contains(event.target)) setShowDetails(false);
+        };
+        const closeOnEscape = (event) => {
+            if (event.key === "Escape") {
+                setShowDetails(false);
+                detailsButtonRef.current?.focus();
+            }
+        };
+        document.addEventListener("pointerdown", closeOnOutsideClick);
+        document.addEventListener("keydown", closeOnEscape);
+        return () => {
+            document.removeEventListener("pointerdown", closeOnOutsideClick);
+            document.removeEventListener("keydown", closeOnEscape);
+        };
+    }, [showDetails]);
+
+    const formatCurrency = (value) => `₱${Number(value).toFixed(2)}`;
+    const resolveItemLabel = (item) => {
+        if (item.label) return item.label;
+        return decorationLabels.get(item.key) || item.key.replaceAll("_", " ");
+    };
+
+    return (
+        <div
+            ref={containerRef}
+            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setShowDetails(false); }}
+            className="fixed bottom-0 inset-x-0 z-30 border-t border-[#E6CCA2] bg-[#FFFDF9]/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_20px_rgba(110,71,59,0.10)] backdrop-blur-md lg:sticky lg:bottom-0 lg:inset-x-auto lg:z-20 lg:shrink-0 lg:pb-0 lg:shadow-[0_-6px_18px_rgba(110,71,59,0.08)]"
+        >
+            {showDetails && (
+                <div
+                    id="live-price-breakdown"
+                    tabIndex={-1}
+                    role="region"
+                    aria-label="Price breakdown"
+                    className="absolute bottom-full left-0 right-0 z-30 max-h-[min(45dvh,calc(100dvh-var(--cake-mobile-preview-height,0px)-5.5rem-env(safe-area-inset-bottom)))] overflow-y-auto overscroll-contain border-t border-x border-[#E6CCA2] bg-[#FFFDF9] p-4 shadow-[0_-10px_28px_rgba(110,71,59,0.14)] rounded-t-2xl lg:rounded-t-xl"
+                >
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#ECD9B4]">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#A05A2C]">Price Breakdown</h3>
+                        <button
+                            type="button"
+                            aria-label="Close price breakdown"
+                            onClick={() => {
+                                setShowDetails(false);
+                                detailsButtonRef.current?.focus();
+                            }}
+                            className="grid size-7 cursor-pointer place-items-center rounded-lg text-[#6E473B] hover:bg-[#FDF6E2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#853B0B]"
+                        >
+                            <X className="size-4" aria-hidden="true" />
+                        </button>
+                    </div>
+                    {pricingError && (
+                        <div className="mt-2.5 rounded-lg border border-red-200 bg-red-50 p-2 text-xs font-semibold text-red-600">
+                            {pricingError}
+                        </div>
+                    )}
+                    <div className="mt-2.5 flex flex-col gap-2 text-xs text-[#6E473B]">
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <p className="font-semibold">Base cake</p>
+                                <p className="text-[11px] text-[#8E6A5C]">{tierLabel} · {selectedSize}</p>
+                            </div>
+                            <span className="shrink-0 font-semibold tabular-nums">{formatCurrency(breakdown.base)}</span>
+                        </div>
+                        <div className="border-t border-[#ECD9B4]/70 pt-2">
+                            {breakdown.items.length > 0 ? (
+                                <ul className="flex flex-col gap-1.5">
+                                    {breakdown.items.map((item) => (
+                                        <li key={item.key} className="flex items-center justify-between gap-3">
+                                            <span className="min-w-0 truncate capitalize">
+                                                {resolveItemLabel(item)}
+                                                {item.quantity > 1 && (
+                                                    <span className="ml-1 text-[11px] font-semibold tabular-nums text-[#A05A2C]">
+                                                        ×{item.quantity}
+                                                    </span>
+                                                )}
+                                            </span>
+                                            <span className="shrink-0 font-medium tabular-nums">{formatCurrency(item.amount)}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <p className="text-[11px] text-[#8E6A5C]">No extra charges.</p>
+                            )}
+                        </div>
+                        <div className="flex items-center justify-between gap-3 border-t border-[#ECD9B4] pt-2.5 text-sm font-bold">
+                            <span>Total Price</span>
+                            <span className="tabular-nums text-[#C05A11]">{formatCurrency(breakdown.total)}</span>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            <div className="mx-auto flex min-h-[68px] max-w-7xl items-center justify-between gap-2 px-3.5 py-2.5 sm:px-5 lg:px-4">
+                <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-[#A05A2C]">
+                            Total Price
+                        </span>
+                        {pricingLoading && (
+                            <LoaderCircle className="size-3 animate-spin text-[#A07060]" aria-label="Loading latest prices" />
+                        )}
+                    </div>
+                    <p
+                        aria-live="polite"
+                        className={`inline-block rounded-md text-lg sm:text-xl font-black leading-tight tabular-nums px-1.5 -mx-1.5 transition-colors duration-500 ease-out motion-reduce:transition-none ${
+                            priceHighlighted
+                                ? "bg-[#C05A11]/15 text-[#7C3206]"
+                                : "text-[#C05A11]"
+                        }`}
+                    >
+                        {formatCurrency(breakdown.total)}
+                    </p>
+                    {pricingError && (
+                        <p className="text-[10px] font-semibold text-red-600 leading-tight">Pricing unavailable</p>
+                    )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                        ref={detailsButtonRef}
+                        type="button"
+                        aria-expanded={showDetails}
+                        aria-controls="live-price-breakdown"
+                        onClick={() => setShowDetails((open) => !open)}
+                        className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl border border-[#E6CCA2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#6E473B] transition-colors hover:bg-[#FDF6E2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#853B0B]"
+                    >
+                        Details
+                        {showDetails
+                            ? <ChevronDown className="size-3.5 text-[#A05A2C]" aria-hidden="true" />
+                            : <ChevronUp className="size-3.5 text-[#A05A2C]" aria-hidden="true" />}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setShowDetails(false);
+                            onReviewOrder();
+                        }}
+                        className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl bg-[#C05A11] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-[#A84E0E] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#853B0B]"
+                    >
+                        Review Order
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 // ────── Configurator ──────
 function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, setSelectedSize, capturePreview }) {
     const customization = useCustomization();
@@ -207,6 +391,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         setSelectedDecoration, selectedDecorations,
         loadingDecorations,
         activeDecoration, setActiveDecoration,
+        decorationFocusRequest,
         form, setForm,
         candle, setCandle,
         chocolate, setChocolate,
@@ -216,6 +401,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         sprinkles, setSprinkles,
         generateRandomCake,
         calculatePrice,
+        getPriceBreakdown,
         pricingLoading,
         pricingError,
         addonPrices,
@@ -242,11 +428,16 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
     const [errorMessage, setErrorMessage] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [openSection, setOpenSection] = useState("tier");
-    const previousPiece = useRef(activeDecoration);
-    useEffect(() => {
-        if (activeDecoration && previousPiece.current !== activeDecoration) setOpenSection("decorations");
-        previousPiece.current = activeDecoration;
-    }, [activeDecoration]);
+    const [decorationTab, setDecorationTab] = useState("choose");
+    const [decorationScrollTarget, setDecorationScrollTarget] = useState(null);
+    const decorationsSectionRef = useRef(null);
+    const orderSummaryRef = useRef(null);
+    useLayoutEffect(() => {
+        if (!decorationFocusRequest?.id) return;
+        setOpenSection("decorations");
+        setDecorationTab("customize");
+        setDecorationScrollTarget(decorationFocusRequest);
+    }, [decorationFocusRequest]);
     const [openTierColorPicker, setOpenTierColorPicker] = useState(null);
     const tierColorPickerRef = useRef(null);
     useEffect(() => {
@@ -298,7 +489,69 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
             ]
             : [{ id: "congrats_topper", label: "Congrats Topper", Icon: Sparkles }];
     const allDecorations = [...themeDecorations, ...DECORATION_OPTIONS];
+    const decorationLabels = new Map(allDecorations.map(({ id, label }) => [id, label]));
+    const SCATTER_DECORATIONS = new Set(["nuts", "sprinkles", "strawberry_cream"]);
+    const hasPlacementMarker = (asset) => !SCATTER_DECORATIONS.has(asset);
+    const activeDecorationGroups = [];
+    for (const { id: asset, label, max } of allDecorations) {
+        const addon = (addonPrices || []).find((item) => item.key === asset);
+        if (addon?.active === false) continue;
+        const ids = (selectedDecorations || []).filter((id) => id === asset).map((id, i) => (i ? `${id}-${i}` : id));
+        if (ids.length) {
+            activeDecorationGroups.push({
+                asset,
+                label,
+                ids,
+                max,
+                change: (value) => customization.setDecorationCount(asset, value),
+            });
+        }
+    }
+    for (const { key: asset, label, color } of TOPPING_OPTIONS) {
+        if (!customization[asset]) continue;
+        const group = { asset, label, color, ids: [asset] };
+        if (asset === "balls") {
+            group.ids = customization.ballIds;
+            group.max = BALL_IDS.length;
+            group.change = customization.setBallCount;
+        } else if (asset === "chocolate" || asset === "cherry") {
+            group.ids = customization[`${asset}Layouts`].map((_, i) => `${asset}-${i}`);
+            group.max = asset === "chocolate" ? 3 : 12;
+            group.change = asset === "chocolate" ? customization.setChocolateCount : customization.setCherryCount;
+        }
+        activeDecorationGroups.push(group);
+    }
+    const activeDecorationCount = activeDecorationGroups.length;
+    const priceBreakdown = getPriceBreakdown();
+    const activeTier = CAKE_SIZES[selectedTierIndex] ?? CAKE_SIZES[0];
     const activeTierLabels = TIER_FLAVOR_LABELS[selectedTierIndex + 1] || TIER_FLAVOR_LABELS[1];
+
+    const switchDecorationTab = (nextTab) => {
+        setDecorationScrollTarget(null);
+        setDecorationTab(nextTab);
+        requestAnimationFrame(() => {
+            const section = decorationsSectionRef.current;
+            const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            section?.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+            section?.querySelector('[role="tabpanel"]')?.scrollIntoView({
+                behavior: reduceMotion ? "instant" : "smooth", block: "start",
+            });
+        });
+    };
+
+    const handleJumpToCustomize = (assetId) => {
+        const group = activeDecorationGroups.find((item) => item.asset === assetId);
+        const targetId = group?.ids.includes(activeDecoration) ? activeDecoration : group?.ids[0] || assetId;
+        setActiveDecoration(targetId);
+        setDecorationTab("customize");
+        setDecorationScrollTarget({ id: targetId });
+    };
+
+    const handleReviewOrder = () => {
+        const reduceMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        orderSummaryRef.current?.focus({ preventScroll: true });
+        orderSummaryRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "end" });
+    };
 
     const handleAddToCart = async () => {
         if (isSubmitting) return;
@@ -345,7 +598,8 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
     };
 
     return (
-        <aside className="w-full lg:w-[400px] h-auto lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-y-contain lg:[&>*]:shrink-0 bg-[#FFFDF9]/95 backdrop-blur-xl border border-[#E6CCA2] rounded-2xl p-4 sm:p-6 shadow-xl flex flex-col gap-4 sm:gap-6 custom-scrollbar">
+        <div className="w-full lg:w-[400px] lg:h-full lg:min-h-0 lg:shrink-0 flex flex-col lg:rounded-2xl lg:border lg:border-[#E6CCA2] lg:bg-[#FFFDF9]/95 lg:backdrop-blur-xl lg:shadow-xl lg:overflow-clip">
+            <aside className="w-full h-auto flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-y-contain lg:[&>*]:shrink-0 bg-[#FFFDF9]/95 border border-[#E6CCA2] rounded-2xl shadow-xl lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none p-4 sm:p-6 flex flex-col gap-4 sm:gap-6 custom-scrollbar">
             <h2 className="text-xl font-bold tracking-tight text-[#6E473B]">
                 Design Your Cake
             </h2>
@@ -758,89 +1012,207 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
             <ConfiguratorSection
                 title="9. Decorations"
                 isOpen={openSection === "decorations"}
-                onToggle={() => toggleSection("decorations")}
+                onToggle={() => {
+                    setDecorationScrollTarget(null);
+                    toggleSection("decorations");
+                }}
+                allowSticky
+                sectionRef={decorationsSectionRef}
             >
-                {(() => {
-                    const icons = {
-                        ginko_leaf: Leaf, cute_flower: Flower2, giftbox: Gift, mini_liquor: Wine,
-                        hershey_kisses: Candy, ribbon: Ribbon, oreo: Cookie, flower1: Flower2,
-                        flower2: Flower2, butterfly: PiButterfly, ball1: Circle,
-                        heart_topper: Heart, star_topper: Star, strawberry_cream: Dessert,
-                    };
-                    const groups = [
-                        ["Celebration Toppers", themeDecorations.map(({ id }) => id)],
-                        ["Flowers & Nature", ["flower1", "flower2", "cute_flower", "ginko_leaf", "butterfly"]],
-                        ["Accents & Decorations", ["candle", "giftbox", "ribbon", "mini_liquor", "ball1", "balls", "heart_topper", "star_topper"]],
-                        ["Chocolates & Toppings", ["chocolate", "hershey_kisses", "oreo", "cherry", "nuts", "sprinkles", "strawberry_cream"]],
-                    ];
-                    const cards = new Map();
-                    const renderToggle = ({ id, label, Icon, isOn, onClick, onPointerDown }) => (
+                <div
+                    role="tablist"
+                    aria-label="Decoration views"
+                    onKeyDown={(event) => {
+                        if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+                            event.preventDefault();
+                            const next = decorationTab === "choose" ? "customize" : "choose";
+                            switchDecorationTab(next);
+                        }
+                    }}
+                    className="sticky top-[var(--cake-mobile-preview-height)] lg:-top-6 z-[9] -mx-5 mb-3.5 border-b border-[#ECD9B4] bg-[#FDF6E2] px-5 py-2 max-[359px]:px-2"
+                >
+                    <div className="flex gap-1 rounded-xl border border-[#ECD9B4] bg-[#FFFDF9] p-1">
                         <button
-                            key={id}
+                            id="decorations-tab-choose"
                             type="button"
-                            className={`flex items-center justify-between gap-2 min-h-[54px] h-full w-full min-w-0 px-3 py-2 max-[420px]:gap-1 max-[420px]:px-1.5 text-xs font-medium rounded-xl border transition duration-200 cursor-pointer focus:outline-none active:scale-95 ${isOn
-                                ? "bg-[#C05A11]/10 border-[#C05A11] text-[#A84E0E] font-semibold shadow-inner"
-                                : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FFFDF9]"
-                                }`}
-                            onPointerDown={onPointerDown}
-                            onClick={onClick}
-                            aria-pressed={isOn}
+                            role="tab"
+                            aria-selected={decorationTab === "choose"}
+                            aria-controls="decorations-panel-choose"
+                            tabIndex={decorationTab === "choose" ? 0 : -1}
+                            onClick={() => switchDecorationTab("choose")}
+                            className={`inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#853B0B] sm:gap-1.5 sm:text-xs ${
+                                decorationTab === "choose"
+                                    ? "bg-[#C05A11] text-white shadow-sm"
+                                    : "text-[#6E473B] hover:bg-[#FDF6E2]"
+                            }`}
                         >
-                            <span className="flex items-center gap-2 min-w-0 flex-1 max-[420px]:gap-1">
-                                <Icon className="w-3.5 h-3.5 shrink-0" />
-                                <span className={`min-w-0 text-left ${id === "happy_anniv_topper" || id === "strawberry_cream" ? "text-[11px] leading-3 tracking-tight" : "text-xs leading-tight"}`}>{label}</span>
-                            </span>
-                            <span className={`inline-flex items-center justify-center shrink-0 whitespace-nowrap w-8 max-[420px]:w-7 h-5 rounded text-[10px] uppercase font-bold tracking-wider ${isOn ? "bg-[#C05A11] text-white" : "bg-[#E6CCA2] text-[#6E473B]"}`}>
-                                {loadingDecorations.some(key => key.split("-")[0] === id)
-                                    ? <LoaderCircle className="w-3 h-3 animate-spin" aria-label="Loading" />
-                                    : isOn ? "ON" : "OFF"}
+                            <LayoutGrid className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span>Choose Items</span>
+                        </button>
+                        <button
+                            id="decorations-tab-customize"
+                            type="button"
+                            role="tab"
+                            aria-selected={decorationTab === "customize"}
+                            aria-controls="decorations-panel-customize"
+                            tabIndex={decorationTab === "customize" ? 0 : -1}
+                            onClick={() => switchDecorationTab("customize")}
+                            className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#853B0B] sm:gap-1.5 sm:px-2.5 sm:text-xs ${
+                                decorationTab === "customize"
+                                    ? "bg-[#C05A11] text-white shadow-sm"
+                                    : "text-[#6E473B] hover:bg-[#FDF6E2]"
+                            }`}
+                        >
+                            <SlidersHorizontal className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span>Customize & Map</span>
+                            <span
+                                className={`inline-flex min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${
+                                    decorationTab === "customize"
+                                        ? "bg-white/25 text-white"
+                                        : activeDecorationCount > 0
+                                            ? "bg-[#C05A11]/15 text-[#A84E0E]"
+                                            : "bg-[#E6CCA2]/70 text-[#6E473B]"
+                                }`}
+                            >
+                                {activeDecorationCount}
+                                <span className="sr-only"> active</span>
                             </span>
                         </button>
-                    );
+                    </div>
+                </div>
 
-                    for (const { id, label, Icon = icons[id] } of allDecorations) {
-                        const addon = (addonPrices || []).find((item) => item.key === id);
-                        if (addon?.active === false) continue;
-                        const isOn = (selectedDecorations || []).includes(id);
-                        cards.set(id, renderToggle({
-                            id, label, Icon, isOn,
-                            onPointerDown: () => { if (!isOn) preloadCakeAsset(id); },
-                            onClick: () => setSelectedDecoration(id),
-                        }));
-                    }
-                    for (const { label, Icon, value, set } of [
-                        { label: "Candle", Icon: Flame, value: candle, set: setCandle },
-                        { label: "Chocolate", Icon: Cookie, value: chocolate, set: setChocolate },
-                        { label: "Balls", Icon: Sparkles, value: balls, set: setBalls },
-                        { label: "Nuts", Icon: Wheat, value: nuts, set: setNuts },
-                        { label: "Cherry", Icon: Cherry, value: cherry, set: setCherry },
-                        { label: "Sprinkles", Icon: Sparkles, value: sprinkles, set: setSprinkles },
-                    ]) {
-                        const key = label.toLowerCase();
-                        if (key === "nuts" && strawberryCream) continue;
-                        cards.set(key, renderToggle({
-                            id: key, label, Icon, isOn: value,
-                            onClick: () => {
-                                const id = key === "cherry" || key === "chocolate" ? `${key}-0` : key;
-                                set(!value);
-                                if (!value) setActiveDecoration(id);
-                                else if (activeDecoration?.split("-")[0] === key) setActiveDecoration(null);
-                            },
-                        }));
-                    }
+                {decorationTab === "choose" ? (
+                    <div
+                        id="decorations-panel-choose"
+                        role="tabpanel"
+                        className="scroll-mt-16 lg:scroll-mt-20"
+                        aria-labelledby="decorations-tab-choose"
+                    >
+                        {(() => {
+                            const icons = {
+                                ginko_leaf: Leaf, cute_flower: Flower2, giftbox: Gift, mini_liquor: Wine,
+                                hershey_kisses: Candy, ribbon: Ribbon, oreo: Cookie, flower1: Flower2,
+                                flower2: Flower2, butterfly: PiButterfly, ball1: Circle,
+                                heart_topper: Heart, star_topper: Star, strawberry_cream: Dessert,
+                            };
+                            const groups = [
+                                ["Celebration Toppers", themeDecorations.map(({ id }) => id)],
+                                ["Flowers & Nature", ["flower1", "flower2", "cute_flower", "ginko_leaf", "butterfly"]],
+                                ["Accents & Decorations", ["candle", "giftbox", "ribbon", "mini_liquor", "ball1", "balls", "heart_topper", "star_topper"]],
+                                ["Sweets & Toppings", ["chocolate", "hershey_kisses", "oreo", "cherry", "nuts", "sprinkles", "strawberry_cream"]],
+                            ];
+                            const cards = new Map();
+                            const renderToggle = ({ id, label, Icon, isOn, onClick, onPointerDown }) => {
+                                const statusBadge = (
+                                    <span className={`inline-flex items-center justify-center shrink-0 whitespace-nowrap w-8 max-[420px]:w-7 h-5 rounded text-[10px] uppercase font-bold tracking-wider ${isOn ? "bg-[#C05A11] text-white" : "bg-[#E6CCA2] text-[#6E473B]"}`}>
+                                        {loadingDecorations.some(key => key.split("-")[0] === id)
+                                            ? <LoaderCircle className="w-3 h-3 animate-spin" aria-label="Loading" />
+                                            : isOn ? "ON" : "OFF"}
+                                    </span>
+                                );
+                                return (
+                                    <div
+                                        key={id}
+                                        className={`flex min-h-[54px] min-w-0 flex-col overflow-hidden rounded-xl border ${isOn ? "border-[#C05A11] bg-[#C05A11]/10 text-[#A84E0E] shadow-inner" : "border-[#E6CCA2] bg-white text-[#6E473B]"}`}
+                                    >
+                                        <button
+                                            type="button"
+                                            className={`flex flex-1 items-center justify-between gap-2 min-h-[48px] w-full min-w-0 px-3 py-2 max-[420px]:gap-1 max-[420px]:px-1.5 text-xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#853B0B] ${isOn ? "font-semibold hover:bg-[#C05A11]/5" : "font-medium hover:bg-[#FFFDF9]"}`}
+                                            onPointerDown={onPointerDown}
+                                            onClick={onClick}
+                                            aria-pressed={isOn}
+                                        >
+                                            <span className="flex items-center gap-2 min-w-0 flex-1 max-[420px]:gap-1">
+                                                <Icon className="w-3.5 h-3.5 shrink-0" />
+                                                <span className={`min-w-0 text-left ${id === "happy_anniv_topper" || id === "strawberry_cream" ? "text-[11px] leading-3 tracking-tight" : "text-xs leading-tight"}`}>{label}</span>
+                                            </span>
+                                            {statusBadge}
+                                        </button>
+                                        {isOn && <button
+                                            type="button"
+                                            aria-label={`Customize ${label}${hasPlacementMarker(id) ? " / Map" : ""}`}
+                                            onClick={() => handleJumpToCustomize(id)}
+                                            className="flex w-full cursor-pointer items-center justify-center gap-1 border-t border-[#C05A11]/20 bg-[#FFFDF9]/85 px-2 py-1.5 text-[10px] font-bold text-[#A84E0E] transition-colors hover:bg-[#FAE4CA]/70 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#853B0B]"
+                                        >
+                                            <SlidersHorizontal className="size-3 shrink-0" aria-hidden="true" />
+                                            <span>{hasPlacementMarker(id) ? "Customize / Map" : "Customize"}</span>
+                                        </button>}
+                                    </div>
+                                );
+                            };
 
-                    return groups.map(([heading, ids]) => {
-                        const items = ids.map(id => cards.get(id)).filter(Boolean);
-                        return items.length > 0 && (
-                            <div key={heading} className="mt-3 first:mt-0">
-                                <h4 className="text-[11px] font-semibold tracking-wide uppercase text-[#A05A2C] mb-1.5">{heading}</h4>
-                                <div className="grid grid-cols-2 gap-2.5 items-stretch">{items}</div>
+                            for (const { id, label, Icon = icons[id] } of allDecorations) {
+                                const addon = (addonPrices || []).find((item) => item.key === id);
+                                if (addon?.active === false) continue;
+                                const isOn = (selectedDecorations || []).includes(id);
+                                cards.set(id, renderToggle({
+                                    id, label, Icon, isOn,
+                                    onPointerDown: () => { if (!isOn) preloadCakeAsset(id); },
+                                    onClick: () => setSelectedDecoration(id),
+                                }));
+                            }
+                            for (const { label, Icon, value, set } of [
+                                { label: "Candle", Icon: Flame, value: candle, set: setCandle },
+                                { label: "Chocolate", Icon: Cookie, value: chocolate, set: setChocolate },
+                                { label: "Balls", Icon: Sparkles, value: balls, set: setBalls },
+                                { label: "Nuts", Icon: Wheat, value: nuts, set: setNuts },
+                                { label: "Cherry", Icon: Cherry, value: cherry, set: setCherry },
+                                { label: "Sprinkles", Icon: Sparkles, value: sprinkles, set: setSprinkles },
+                            ]) {
+                                const key = label.toLowerCase();
+                                if (key === "nuts" && strawberryCream) continue;
+                                cards.set(key, renderToggle({
+                                    id: key, label, Icon, isOn: value,
+                                    onClick: () => {
+                                        const id = key === "cherry" || key === "chocolate" ? `${key}-0` : key;
+                                        set(!value);
+                                        if (!value) setActiveDecoration(id);
+                                        else if (activeDecoration?.split("-")[0] === key) setActiveDecoration(null);
+                                    },
+                                }));
+                            }
+
+                            return groups.map(([heading, ids]) => {
+                                const items = ids.map(id => cards.get(id)).filter(Boolean);
+                                return items.length > 0 && (
+                                    <div key={heading} className="mt-3 first:mt-0">
+                                        <h4 className="text-[11px] font-semibold tracking-wide uppercase text-[#A05A2C] mb-1.5">{heading}</h4>
+                                        <div className="grid grid-cols-2 gap-2.5 items-stretch">{items}</div>
+                                    </div>
+                                );
+                            });
+                        })()}
+
+                        {activeDecorationCount >= 1 && (
+                            <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] lg:-bottom-6 z-[8] -mx-5 mt-4 -mb-5 rounded-b-xl border-t border-[#ECD9B4] bg-[#FDF6E2]/95 px-4 py-2.5 shadow-[0_-4px_12px_rgba(110,71,59,0.06)] backdrop-blur-sm">
+                                <button
+                                    type="button"
+                                    onClick={() => switchDecorationTab("customize")}
+                                    className="flex min-h-9 w-full cursor-pointer items-center justify-center gap-1 rounded-xl bg-[#C05A11]/10 px-1 py-2 text-[11px] sm:gap-1.5 sm:text-xs font-bold text-[#A84E0E] transition-colors hover:bg-[#C05A11]/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#853B0B]"
+                                >
+                                    <span className="shrink-0 tabular-nums">{activeDecorationCount} active</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span>Open Placement & Customize</span>
+                                    <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
+                                </button>
                             </div>
-                        );
-                    });
-                })()}
-
-                <CustomizedDecorations options={allDecorations} />
+                        )}
+                    </div>
+                ) : (
+                    <div
+                        id="decorations-panel-customize"
+                        role="tabpanel"
+                        className="scroll-mt-16 lg:scroll-mt-20"
+                        aria-labelledby="decorations-tab-customize"
+                    >
+                        <CustomizedDecorations
+                            groups={activeDecorationGroups}
+                            onBrowseDecorations={() => switchDecorationTab("choose")}
+                            scrollTarget={decorationScrollTarget}
+                            onScrollTarget={setDecorationScrollTarget}
+                        />
+                    </div>
+                )}
             </ConfiguratorSection>
 
             {/* ── Randomize ── */}
@@ -852,41 +1224,53 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                 <Dices className="w-4 h-4" /> Randomize My Cake!
             </button>
 
-            {/* ── Price ── */}
-            <div className="mt-2 pt-4 border-t border-[#E6CCA2]/60 flex flex-col gap-1.5">
-                {pricingLoading && (
-                    <div className="text-xs text-[#A07060] animate-pulse">Loading latest prices...</div>
-                )}
-                {pricingError && (
-                    <div className="text-xs text-red-600 font-semibold bg-red-50 p-2.5 rounded-lg border border-red-200">{pricingError}</div>
-                )}
-                <div className="flex items-center justify-between p-4 rounded-xl bg-[#C05A11]/10 border border-[#C05A11]/20">
-                    <span className="text-sm font-medium text-[#6E473B]">Total Price:</span>
-                    <span className="text-xl font-black text-[#C05A11]">₱{calculatePrice().toFixed(2)}</span>
+            {/* ── Price & Add to Cart ── */}
+            <div ref={orderSummaryRef} tabIndex={-1} className="scroll-mb-24 lg:scroll-mb-6 flex flex-col gap-4 sm:gap-6">
+                <div className="mt-2 pt-4 border-t border-[#E6CCA2]/60 flex flex-col gap-1.5">
+                    {pricingLoading && (
+                        <div className="text-xs text-[#A07060] animate-pulse">Loading latest prices...</div>
+                    )}
+                    {pricingError && (
+                        <div className="text-xs text-red-600 font-semibold bg-red-50 p-2.5 rounded-lg border border-red-200">{pricingError}</div>
+                    )}
+                    <div className="flex items-center justify-between p-4 rounded-xl bg-[#C05A11]/10 border border-[#C05A11]/20">
+                        <span className="text-sm font-medium text-[#6E473B]">Total Price:</span>
+                        <span className="text-xl font-black text-[#C05A11]">₱{calculatePrice().toFixed(2)}</span>
+                    </div>
                 </div>
+
+                {/* ── Add to Cart ── */}
+                <button
+                    type="button"
+                    className="w-full py-3.5 bg-[#C05A11] hover:bg-[#A84E0E] text-white font-bold rounded-xl shadow-md shadow-[#C05A11]/20 transition-all active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none cursor-pointer text-base text-center flex items-center justify-center gap-2"
+                    onClick={handleAddToCart}
+                    disabled={isSubmitting || !!pricingError || cakeTexture.loading}
+                >
+                    {isSubmitting ? "Adding..." : <><ShoppingCart className="w-5 h-5" /> Add to Cart</>}
+                </button>
             </div>
 
-            {/* ── Add to Cart ── */}
-            <button
-                type="button"
-                className="w-full py-3.5 bg-[#C05A11] hover:bg-[#A84E0E] text-white font-bold rounded-xl shadow-md shadow-[#C05A11]/20 transition-all active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none cursor-pointer text-base text-center flex items-center justify-center gap-2"
-                onClick={handleAddToCart}
-                disabled={isSubmitting || !!pricingError || cakeTexture.loading}
-            >
-                {isSubmitting ? "Adding..." : <><ShoppingCart className="w-5 h-5" /> Add to Cart</>}
-            </button>
-
             {orderStatus === "success" && (
-                <div className="fixed bottom-6 right-6 z-50 bg-[#2E7D32] text-white font-semibold text-sm px-5 py-3.5 rounded-xl shadow-xl flex items-center gap-2 animate-bounce">
+                <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-20 right-4 lg:right-6 z-50 bg-[#2E7D32] text-white font-semibold text-sm px-5 py-3.5 rounded-xl shadow-xl flex items-center gap-2 animate-bounce">
                     <CheckCircle2 className="w-5 h-5 text-white" /> Added to cart! Redirecting...
                 </div>
             )}
             {orderStatus === "error" && (
-                <div className="fixed bottom-6 right-6 z-50 bg-[#C62828] text-white font-semibold text-sm px-5 py-3.5 rounded-xl shadow-xl flex items-center gap-2">
+                <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-20 right-4 lg:right-6 z-50 bg-[#C62828] text-white font-semibold text-sm px-5 py-3.5 rounded-xl shadow-xl flex items-center gap-2">
                     <XCircle className="w-5 h-5 text-white" /> {errorMessage}
                 </div>
             )}
-        </aside>
+            </aside>
+            <LivePriceBar
+                breakdown={priceBreakdown}
+                tierLabel={activeTier.tier}
+                selectedSize={selectedSize}
+                decorationLabels={decorationLabels}
+                pricingLoading={pricingLoading}
+                pricingError={pricingError}
+                onReviewOrder={handleReviewOrder}
+            />
+        </div>
     );
 }
 
@@ -971,7 +1355,7 @@ function BuildBentoContent() {
     };
 
     return (
-        <div className="cake-builder-page min-h-screen lg:h-dvh lg:min-h-0 lg:overflow-hidden w-full max-w-full overflow-x-clip lg:overflow-x-hidden bg-[#FCF8EE] pt-2 flex flex-col antialiased font-sans">
+        <div className="cake-builder-page min-h-screen lg:h-dvh lg:min-h-0 lg:overflow-hidden w-full max-w-full overflow-x-clip lg:overflow-x-hidden bg-[#FCF8EE] pt-2 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-0 flex flex-col antialiased font-sans">
             <ToppingDragIndicator />
             {/* Main responsive wrapper layout */}
             <div className="max-w-7xl w-full mx-auto p-3 sm:p-4 md:p-6 lg:p-8 flex flex-col lg:flex-row lg:flex-1 lg:min-h-0 gap-4 items-start">

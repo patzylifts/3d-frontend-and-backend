@@ -404,12 +404,19 @@ export const CustomizationProvider = (props) => {
     const [nutsSelected, setNutsSelected] = useState(!!initialState?.has_nuts && !strawberryCream);
     const nuts = nutsSelected && !strawberryCream;
     const setNuts = value => setNutsSelected(!strawberryCream && value);
-    const [activeDecoration, setActiveDecoration] = useState(
+    const [activeDecoration, setActiveDecorationState] = useState(
         () => {
             const selected = getInitialSelectedDecorations(initialState);
             return selected.includes(initialState?.decoration) ? initialState.decoration : selected[0] || null;
         }
     );
+    const [decorationFocusRequest, setDecorationFocusRequest] = useState(null);
+    const setActiveDecoration = (decoration, options) => {
+        setActiveDecorationState(decoration);
+        if (options?.source === "3d" && typeof decoration === "string") {
+            setDecorationFocusRequest({ id: decoration });
+        }
+    };
     const [transformMode, setTransformMode] = useState(null);
     const [decorationTransforms, setDecorationTransforms] = useState(
         () => initialState?.topping_layout?._decorations?.transforms && typeof initialState.topping_layout._decorations.transforms === "object"
@@ -820,52 +827,75 @@ export const CustomizationProvider = (props) => {
         return DEFAULT_ADDON_PRICES[key] ?? 0;
     };
 
-    const calculatePrice = () => {
-        let addonsPrice = 0;
+    const getPriceBreakdown = () => {
+        const base = getBasePrice();
+        let addons = 0;
+        const items = [];
+        const addItem = (key, label, amount, quantity = 1) => {
+            addons += amount;
+            const existing = items.find((item) => item.key === key);
+            if (existing) {
+                existing.quantity += quantity;
+                existing.amount += amount;
+            } else {
+                items.push({ key, label, quantity, amount });
+            }
+        };
 
         // Candle pricing: single vs number
         if (candle) {
             const candleKey = candleMode === "number" ? "candle_number" : "candle_single";
-            addonsPrice += getAddonPrice(candleKey);
+            addItem(
+                candleKey,
+                candleMode === "number" ? `Number Candle (#${candleNumber})` : "Single Candle",
+                getAddonPrice(candleKey)
+            );
         }
 
         // Chocolate pricing: per piece, based on size.
         if (chocolate) {
             chocolateLayouts.forEach((layout) => {
                 const chocSize = (layout.size || "medium").toLowerCase();
-                addonsPrice += getAddonPrice(`chocolate_${chocSize}`);
+                const chocLabel = chocSize[0].toUpperCase() + chocSize.slice(1);
+                addItem(`chocolate_${chocSize}`, `Chocolate (${chocLabel})`, getAddonPrice(`chocolate_${chocSize}`));
             });
         }
 
         // Balls pricing: small, medium, large
         if (balls) {
             const ballsSize = (toppingLayout.balls?.size || "medium").toLowerCase();
+            const ballsLabel = ballsSize[0].toUpperCase() + ballsSize.slice(1);
             const key = `balls_${ballsSize}`;
-            addonsPrice += getAddonPrice(key);
+            addItem(key, `Balls (${ballsLabel})`, getAddonPrice(key));
         }
 
         // Nuts pricing
         if (nuts) {
-            addonsPrice += getAddonPrice("nuts");
+            addItem("nuts", "Nuts", getAddonPrice("nuts"));
         }
 
         // Cherries have one fixed size and one per-cherry price.
         if (cherry) {
-            addonsPrice += Math.max(1, cherryLayouts.length) * getAddonPrice("cherry_small");
+            const count = Math.max(1, cherryLayouts.length);
+            addItem("cherry_small", "Cherry", count * getAddonPrice("cherry_small"), count);
         }
 
         // Sprinkles pricing
         if (sprinkles) {
-            addonsPrice += getAddonPrice("sprinkles");
+            addItem("sprinkles", "Sprinkles", getAddonPrice("sprinkles"));
         }
 
         (selectedDecorations || []).forEach((decorationKey) => {
             const addon = addonPrices.find((item) => item.key === decorationKey);
-            if (addon && addon.active !== false) addonsPrice += Number(addon.price);
+            if (addon && addon.active !== false) {
+                addItem(decorationKey, addon.name || addon.label || null, Number(addon.price));
+            }
         });
 
-        return getBasePrice() + addonsPrice;
+        return { base, items, addons, total: base + addons };
     };
+
+    const calculatePrice = () => getPriceBreakdown().total;
 
     const handleTierChange = (idx) => {
         if (form === 3) return;
@@ -966,6 +996,7 @@ export const CustomizationProvider = (props) => {
                 removeDecoration,
                 activeDecoration,
                 setActiveDecoration,
+                decorationFocusRequest,
                 transformMode,
                 setTransformMode,
                 decorationTransforms,
@@ -1012,6 +1043,7 @@ export const CustomizationProvider = (props) => {
                 setSprinkles,
                 generateRandomCake,
                 calculatePrice,
+                getPriceBreakdown,
                 pricingLoading,
                 pricingError,
                 basePrices,

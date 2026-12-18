@@ -1,8 +1,8 @@
-import { useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DndContext, KeyboardSensor, MouseSensor, TouchSensor, useDraggable, useSensor, useSensors } from "@dnd-kit/core";
-import { Check, ChevronDown, Minus, Plus } from "lucide-react";
-import { BALL_IDS, BUTTERFLY_COLORS, GIFT_BOX_COLORS, giftBoxColor, isRose, isShapeTopper, ROSE_COLORS,
-    roseColor, TOPPER_DECORATION_IDS, TOPPING_OPTIONS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
+import { Check, ChevronDown, Minus, Plus, Sparkles } from "lucide-react";
+import { BUTTERFLY_COLORS, GIFT_BOX_COLORS, giftBoxColor, isRose, isShapeTopper, ROSE_COLORS,
+    roseColor, TOPPER_DECORATION_IDS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
 import { normalizeChocolateRotation } from "../../utils/chocolateRotation";
 import { useToppingDragMarker, useToppingDragStore } from "../ToppingDragControls";
 
@@ -70,8 +70,8 @@ function Marker({ piece, x, y, active, select }) {
     </button>;
 }
 
-function PlacementMap({ pieces }) {
-    const { form, activeDecoration, setActiveDecoration } = useCustomization();
+function PlacementMap({ pieces, onSelectPiece }) {
+    const { form, activeDecoration } = useCustomization();
     const store = useToppingDragStore();
     const board = useRef(null);
     const start = useRef(null);
@@ -86,18 +86,25 @@ function PlacementMap({ pieces }) {
             start.current.y + 100 * delta.y / board.current.clientHeight);
     }
     return <div className="rounded-xl border border-[#ECD9B4] bg-[#FFFDF9] p-3">
-        <h5 className="font-bold">Placement map</h5>
-        <p className="mt-1 font-normal leading-relaxed">Drag a marker to move its piece. Toppers and candles stay on top. For a wall placement, drag the rose in 3D.</p>
+        <div className="flex items-center justify-between gap-2">
+            <h5 className="text-sm font-bold text-[#6E473B]">Placement map</h5>
+            <span className="rounded-full bg-[#FDF6E2] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#A05A2C]">
+                {pieces.length} {pieces.length === 1 ? "piece" : "pieces"}
+            </span>
+        </div>
+        <p className="mt-1 font-normal leading-relaxed text-[#7E574C]">
+            Drag a marker to move a piece. Select it here or on the cake to edit it.
+        </p>
         <DndContext sensors={sensors}
             onDragStart={({ active }) => {
                 start.current = store.get(active.id);
-                setActiveDecoration(active.id);
+                onSelectPiece(active.id, false);
             }}
             onDragMove={move}
             onDragEnd={event => { move(event); store.controller?.end(); start.current = null; }}
             onDragCancel={() => { store.controller?.cancel(); start.current = null; }}>
-            <div className="mx-5 my-5">
-                <div ref={board} className="relative mx-auto aspect-square max-w-56">
+            <div className="mx-5 my-4">
+                <div ref={board} className="relative mx-auto aspect-square max-w-52">
                     {rings.map(({ width, height }, i) => <div key={i} aria-hidden="true"
                         className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 border ${form === 1 ? "rounded-full" : "rounded-xl"}`}
                         style={{ width: width + "%", height: height + "%", borderColor: rimColors[i],
@@ -110,24 +117,30 @@ function PlacementMap({ pieces }) {
                             </g>)}
                         </svg>
                         {labels.map(({ piece, x, y }) => <Marker key={piece.id} piece={piece} x={x} y={y}
-                            active={activeDecoration === piece.id} select={setActiveDecoration} />)}
+                            active={activeDecoration === piece.id} select={id => onSelectPiece(id, true)} />)}
                     </div>
                 </div>
             </div>
         </DndContext>
-        <h6 className="font-bold">Legend</h6>
-        <ul className="my-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
-            {rings.map((_, i) => <li key={i} className="flex items-center gap-1">
-                <span className={`size-3 border-2 ${form === 1 ? "rounded-full" : "rounded-sm"}`} style={{ borderColor: rimColors[i] }} />
-                {tierLabel(i, rings.length)}
-            </li>)}
-        </ul>
-        <div className="flex flex-wrap gap-x-2 gap-y-1">
-            {pieces.map(piece => <button key={piece.id} type="button" aria-pressed={activeDecoration === piece.id}
-                onClick={() => setActiveDecoration(piece.id)}
-                className={`flex min-h-8 items-center gap-1 rounded-md px-1 text-left text-[11px] hover:bg-[#FDF6E2] aria-pressed:bg-[#FAE4CA] ${focus}`}>
-                <Badge piece={piece} />{piece.label}
-            </button>)}
+        <div className="border-t border-[#ECD9B4]/80 pt-2.5">
+            <h6 className="text-[11px] font-bold text-[#A05A2C]">Legend</h6>
+            <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-[#6E473B]">
+                {rings.map((_, i) => <li key={i} className="flex items-center gap-1">
+                    <span className={`size-3 border-2 ${form === 1 ? "rounded-full" : "rounded-sm"}`} style={{ borderColor: rimColors[i] }} />
+                    {tierLabel(i, rings.length)}
+                </li>)}
+            </ul>
+        </div>
+        <div className="mt-2.5 border-t border-[#ECD9B4]/80 pt-2.5">
+            <h6 className="text-[11px] font-bold text-[#A05A2C]">Quick select</h6>
+            <div className="mt-1.5 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:thin]">
+                {pieces.map(piece => <button key={piece.id} type="button" aria-pressed={activeDecoration === piece.id}
+                    onClick={() => onSelectPiece(piece.id, true)}
+                    className={`flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#ECD9B4] bg-white px-2 py-1 text-left text-[11px] font-semibold text-[#512E20] transition-colors hover:bg-[#FDF6E2] aria-pressed:border-[#A84E0E] aria-pressed:bg-[#FAE4CA] ${focus}`}>
+                    <Badge piece={piece} />
+                    <span>{piece.label}</span>
+                </button>)}
+            </div>
         </div>
     </div>;
 }
@@ -195,22 +208,76 @@ function pieceInfo(state, group, id, index) {
         label: rose || shapeTopper ? `${label} · Piece ${index + 1}` : max ? `${label} ${index + 1}` : label };
 }
 
-function PieceRow({ piece }) {
+function PieceControls({ piece }) {
     const { id, asset, index, label, sizes, size, palette, color, metal, layout } = piece;
-    const { activeDecoration, setActiveDecoration, setDecorationTransform, setButterflyColor,
+    const { setDecorationTransform, setButterflyColor,
         setCandleColor, setDecorationMetal, setToppingSize, setChocolateRotation } = useCustomization();
+    return <div className="grid min-w-0 grid-cols-1 gap-2.5">
+        {asset === "candle" && <CandleControls />}
+        {metal && <>
+            <span>{asset === "candle" ? "Candle" : "Topper"} color</span>
+            <Choices label={label + " color"} options={["gold", "silver"]} selected={metal}
+                change={value => asset === "candle" ? setCandleColor(value) : setDecorationMetal(id, value)} />
+        </>}
+        {sizes && <>
+            <span>Size</span>
+            <Choices label={label + " size"} options={sizes} selected={size}
+                change={value => sizes.length === 2 ? setDecorationTransform(id, { size: value }) : setToppingSize(id, value)} />
+        </>}
+        {palette && <fieldset className="min-w-0">
+            <legend className="mb-1">Color</legend>
+            <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(40px,1fr))" }}>
+                {Object.entries(palette).map(([name, value]) => (
+                    <label key={name} className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border py-1.5 text-[11px] capitalize focus-within:ring-2 focus-within:ring-[#A84E0E] ${color === value ? "border-[#C05A11] bg-[#FDF6E2]" : "border-transparent"}`}>
+                        <input type="radio" name={asset + "_color-" + index} value={value} className="sr-only"
+                            checked={color === value} onChange={() => asset === "butterfly" ? setButterflyColor(id, name) : setDecorationTransform(id, { color: value })} />
+                        <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-black/15" style={{ backgroundColor: value }}>
+                            {color === value && <Check size={15} strokeWidth={3} color={["yellow","white","pink"].includes(name.toLowerCase()) ? "#111111" : "white"} />}
+                        </span>
+                        {name}
+                    </label>
+                ))}
+            </div>
+        </fieldset>}
+        {asset === "chocolate" && <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-1">{label} rotation</legend>
+            {["x", "y"].map(axis => {
+                const degrees = normalizeChocolateRotation(layout.rotation)[axis];
+                return <label key={axis} className="grid min-w-0 gap-1">
+                    <span className="flex justify-between">{axis.toUpperCase()} axis <output className="tabular-nums">{degrees}°</output></span>
+                    <input type="range" aria-label={label + " " + axis.toUpperCase() + " rotation"} min="0" max="360" step="5"
+                        value={degrees} onChange={event => setChocolateRotation(index, axis, event.target.value)}
+                        className="w-full min-w-0 cursor-pointer accent-[#A84E0E]" />
+                </label>;
+            })}
+        </fieldset>}
+    </div>;
+}
+
+function QuantityInput({ asset, label, value, max, onChange }) {
+    return <label className="flex shrink-0 items-center gap-2 text-xs font-semibold text-[#6E473B]" onClick={event => event.stopPropagation()}>
+        Quantity
+        <input type="number" aria-label={asset === "chocolate" ? "Number of chocolates" : asset === "cherry" ? "Number of cherries" : label + " quantity"}
+            min="1" max={max} step="1" value={value} className={inputStyle}
+            onChange={event => onChange(event.target.value)} />
+    </label>;
+}
+
+function PieceRow({ piece }) {
+    const { id, label, sizes, palette, metal } = piece;
+    const { activeDecoration, setActiveDecoration } = useCustomization();
     const marker = useToppingDragMarker(id);
     const selected = activeDecoration === id;
     const adjustable = !!(sizes || palette || metal);
     const location = marker ? tierLabel(marker.tier, marker.rings.length) + (marker.wall ? " wall" : "") : "Loading";
-    return <div className={`min-w-0 rounded-lg border ${selected ? "border-[#C05A11] bg-[#FFF8EE]" : "border-[#ECD9B4] bg-white"}`}>
+    return <div data-decoration-piece={id} className={`scroll-mt-16 scroll-mb-24 lg:scroll-mt-24 lg:scroll-mb-6 min-w-0 rounded-lg border ${selected ? "border-[#C05A11] bg-[#FFF8EE]" : "border-[#ECD9B4] bg-[#FFFDF9]"}`}>
         <button type="button" aria-pressed={selected} aria-expanded={adjustable ? selected : undefined}
             onClick={() => setActiveDecoration(selected ? null : id)}
-            className={`block w-full rounded-lg p-2 text-left ${focus}`}>
+            className={`block w-full cursor-pointer rounded-lg p-2 text-left ${focus}`}>
             <span className="flex items-center gap-1.5">
                 <Badge piece={piece} />
                 <span className="min-w-0 flex-1 font-bold">{label}</span>
-                {adjustable && <ChevronDown aria-hidden="true" size={15} className={selected ? "rotate-180" : ""} />}
+                {adjustable && <ChevronDown aria-hidden="true" size={15} className={`shrink-0 transition-transform ${selected ? "rotate-180" : ""}`} />}
             </span>
             <span className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px]">
                 <span className="rounded-full bg-[#F8EBD8] px-2 py-0.5">{location}</span>
@@ -218,92 +285,170 @@ function PieceRow({ piece }) {
                 {selected && <span className="rounded-full bg-[#A84E0E] px-2 py-0.5 text-white">Selected</span>}
             </span>
         </button>
-        {selected && adjustable && <div className="grid min-w-0 grid-cols-1 gap-2 px-2 pb-3">
-            {asset === "candle" && <CandleControls />}
-            {metal && <>
-                <span>{asset === "candle" ? "Candle" : "Topper"} color</span>
-                <Choices label={label + " color"} options={["gold", "silver"]} selected={metal}
-                    change={value => asset === "candle" ? setCandleColor(value) : setDecorationMetal(id, value)} />
-            </>}
-            {sizes && <>
-                <span>Size</span>
-                <Choices label={label + " size"} options={sizes} selected={size}
-                    change={value => sizes.length === 2 ? setDecorationTransform(id, { size: value }) : setToppingSize(id, value)} />
-            </>}
-            {palette && <fieldset className="min-w-0">
-                <legend className="mb-1">Color</legend>
-                <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(40px,1fr))" }}>
-                    {Object.entries(palette).map(([name, value]) => (
-                        <label key={name} className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border py-1.5 text-[11px] capitalize focus-within:ring-2 focus-within:ring-[#A84E0E] ${color === value ? "border-[#C05A11] bg-[#FDF6E2]" : "border-transparent"}`}>
-                            <input type="radio" name={asset + "_color-" + index} value={value} className="sr-only"
-                                checked={color === value} onChange={() => asset === "butterfly" ? setButterflyColor(id, name) : setDecorationTransform(id, { color: value })} />
-                            <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-black/15" style={{ backgroundColor: value }}>
-                                {color === value && <Check size={15} strokeWidth={3} color={["yellow","white","pink"].includes(name.toLowerCase()) ? "#111111" : "white"} />}
-                            </span>
-                            {name}
-                        </label>
-                    ))}
-                </div>
-            </fieldset>}
-            {asset === "chocolate" && <fieldset className="grid min-w-0 gap-2">
-                <legend className="mb-1">{label} rotation</legend>
-                {["x", "y"].map(axis => {
-                    const degrees = normalizeChocolateRotation(layout.rotation)[axis];
-                    return <label key={axis} className="grid min-w-0 gap-1">
-                        <span className="flex justify-between">{axis.toUpperCase()} axis <output>{degrees}°</output></span>
-                        <input type="range" aria-label={label + " " + axis.toUpperCase() + " rotation"} min="0" max="360" step="5"
-                            value={degrees} onChange={event => setChocolateRotation(index, axis, event.target.value)}
-                            className="w-full min-w-0 cursor-pointer accent-[#A84E0E]" />
-                    </label>;
-                })}
-            </fieldset>}
+        {selected && adjustable && <div className="px-2.5 pb-3 pt-1">
+            <PieceControls piece={piece} />
         </div>}
     </div>;
 }
 
-export default function CustomizedDecorations({ options }) {
+function SinglePieceCard({ group, piece, expanded, onToggle }) {
+    const { asset, label, max, change } = group;
+    const { activeDecoration } = useCustomization();
+    const marker = useToppingDragMarker(piece.id);
+    const selected = activeDecoration === piece.id;
+    const adjustable = !!(piece.sizes || piece.palette || piece.metal);
+    const location = marker ? tierLabel(marker.tier, marker.rings.length) + (marker.wall ? " wall" : "") : "Loading";
+    return <section data-decoration-card={asset} data-decoration-piece={piece.id} aria-label={label}
+        className={`scroll-mt-16 scroll-mb-24 lg:scroll-mt-24 lg:scroll-mb-6 min-w-0 rounded-xl border transition-colors ${selected ? "border-[#C05A11] bg-[#FFF8EE]" : "border-[#E6CCA2] bg-white"}`}>
+        <button type="button" aria-expanded={expanded} onClick={onToggle}
+            className={`block w-full cursor-pointer rounded-xl p-3 text-left ${focus}`}>
+            <span className="flex items-center gap-2">
+                <Badge piece={piece} />
+                <span className="min-w-0 flex-1 text-sm font-bold text-[#6E473B]">{label}</span>
+                {selected && <span className="rounded-full bg-[#A84E0E] px-2 py-0.5 text-[10px] font-bold text-white">Selected</span>}
+                <ChevronDown aria-hidden="true" size={16} className={`shrink-0 text-[#A05A2C] transition-transform ${expanded ? "rotate-180" : ""}`} />
+            </span>
+            <span className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
+                <span className="rounded-full bg-[#F8EBD8] px-2 py-0.5 text-[#6E473B]">{location}</span>
+                {piece.summary && <span className="rounded-full bg-[#F5EFE8] px-2 py-0.5 capitalize text-[#6E473B]">{piece.summary}</span>}
+            </span>
+        </button>
+        {expanded && <div className="grid min-w-0 grid-cols-1 gap-2.5 border-t border-[#ECD9B4]/80 px-3 pb-3 pt-2.5">
+            {max && <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#6E473B]">Count (max {max})</span>
+                <QuantityInput asset={asset} label={label} value={group.ids.length} max={max} onChange={change} />
+            </div>}
+            {adjustable ? <PieceControls piece={piece} />
+                : !max && <p className="font-normal text-[#7E574C]">Drag this piece on the cake or placement map to move it.</p>}
+        </div>}
+    </section>;
+}
+
+function MultiPieceCard({ group, groupPieces, expanded, onToggle }) {
+    const { asset, label, ids, max, change } = group;
+    const { activeDecoration } = useCustomization();
+    const hasSelected = ids.includes(activeDecoration);
+    const previewPiece = { ...groupPieces[0], code: codes[asset].replace(/-$/, "") };
+    return <section data-decoration-card={asset} aria-label={label}
+        className={`scroll-mt-16 scroll-mb-24 lg:scroll-mt-24 lg:scroll-mb-6 min-w-0 rounded-xl border transition-colors ${hasSelected ? "border-[#C05A11] bg-[#FFF8EE]" : "border-[#E6CCA2] bg-white"}`}>
+        <div className="flex items-center gap-2 p-2.5">
+            <button type="button" aria-expanded={expanded} onClick={onToggle}
+                className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg p-0.5 text-left ${focus}`}>
+                <Badge piece={previewPiece} />
+                <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-bold text-[#6E473B]">{label}</span>
+                        <span className="rounded-full bg-[#F8EBD8] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#A05A2C]">×{ids.length}</span>
+                        {hasSelected && <span className="rounded-full bg-[#A84E0E] px-1.5 py-0.5 text-[10px] font-bold text-white">Active</span>}
+                    </span>
+                </span>
+                <ChevronDown aria-hidden="true" size={16} className={`shrink-0 text-[#A05A2C] transition-transform ${expanded ? "rotate-180" : ""}`} />
+            </button>
+        </div>
+        {expanded && <div className="grid min-w-0 grid-cols-1 gap-2 border-t border-[#ECD9B4]/80 px-2.5 pb-2.5 pt-2.5">
+            {max && <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-xs font-semibold text-[#6E473B]">Pieces (max {max})</span>
+                <QuantityInput asset={asset} label={label} value={ids.length} max={max} onChange={change} />
+            </div>}
+            {groupPieces.map(piece => <PieceRow key={piece.id} piece={piece} />)}
+        </div>}
+    </section>;
+}
+
+function ScatterCard({ group, expanded, onToggle }) {
+    const { asset, label, color } = group;
+    const isCream = asset === "strawberry_cream";
+    const { activeDecoration } = useCustomization();
+    return <section data-decoration-card={asset} aria-label={label}
+        className={`scroll-mt-16 scroll-mb-24 lg:scroll-mt-24 lg:scroll-mb-6 min-w-0 rounded-xl border ${activeDecoration === asset ? "border-[#C05A11] bg-[#FFF8EE]" : "border-[#E6CCA2] bg-white"}`}>
+        <button type="button" aria-expanded={expanded} onClick={onToggle}
+            className={`flex w-full cursor-pointer items-center gap-2 rounded-xl p-3 text-left ${focus}`}>
+            <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-black/15" style={{ backgroundColor: color || "#C05A11" }} />
+            <span className="min-w-0 flex-1 text-sm font-bold text-[#6E473B]">{label}</span>
+            <span className="rounded-full bg-[#F8EBD8] px-2 py-0.5 text-[11px] font-medium text-[#6E473B]">
+                {isCream ? "Top tier" : "Exposed tiers"}
+            </span>
+            <ChevronDown aria-hidden="true" size={16} className={`shrink-0 text-[#A05A2C] transition-transform ${expanded ? "rotate-180" : ""}`} />
+        </button>
+        {expanded && <p className="border-t border-[#ECD9B4]/80 px-3 pb-3 pt-2.5 font-normal text-[#7E574C]">
+            {isCream ? "Covers the top tier. Includes pistachios." : "Scattered across the exposed tiers."}
+        </p>}
+    </section>;
+}
+
+export default function CustomizedDecorations({ groups, onBrowseDecorations, scrollTarget, onScrollTarget }) {
     const state = useCustomization();
-    const groups = [];
-    for (const { id: asset, label, max } of options) {
-        const ids = state.selectedDecorations.filter(id => id === asset).map((id, i) => i ? id + "-" + i : id);
-        if (ids.length) groups.push({ asset, label, ids, max, change: value => state.setDecorationCount(asset, value) });
-    }
-    for (const { key: asset, label, color } of TOPPING_OPTIONS) {
-        if (!state[asset]) continue;
-        const group = { asset, label, color, ids: [asset] };
-        if (asset === "balls") {
-            group.ids = state.ballIds;
-            group.max = BALL_IDS.length;
-            group.change = state.setBallCount;
-        } else if (asset === "chocolate" || asset === "cherry") {
-            group.ids = state[asset + "Layouts"].map((_, i) => asset + "-" + i);
-            group.max = asset === "chocolate" ? 3 : 12;
-            group.change = asset === "chocolate" ? state.setChocolateCount : state.setCherryCount;
-        }
-        groups.push(group);
-    }
-    if (!groups.length) return null;
+    const containerRef = useRef(null);
     const pieces = groups.flatMap(group => codes[group.asset]
         ? group.ids.map((id, i) => pieceInfo(state, group, id, i)) : []);
-    return <div className="mt-5 grid min-w-0 grid-cols-1 gap-3 text-xs font-semibold text-[#6E473B]">
-        <h4 className="text-sm font-bold">Customized Decorations</h4>
-        {!!pieces.length && <PlacementMap pieces={pieces} />}
-        {groups.map(({ asset, label, ids, max, change }) => (
-            <section key={asset} aria-label={label} className="grid min-w-0 grid-cols-1 gap-2 rounded-xl border border-[#E6CCA2] bg-white p-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <h5 className="text-sm font-bold">{label}</h5>
-                    {max && <label className="flex items-center gap-2">
-                        Quantity
-                        <input type="number" aria-label={asset === "chocolate" ? "Number of chocolates" : asset === "cherry" ? "Number of cherries" : label + " quantity"}
-                            min="1" max={max} step="1" value={ids.length} className={inputStyle}
-                            onChange={event => change(event.target.value)} />
-                    </label>}
-                </div>
-                {codes[asset] ? pieces.filter(piece => piece.asset === asset).map(piece => <PieceRow key={piece.id} piece={piece} />)
-                    : <p className="font-normal">{asset === "strawberry_cream"
-                        ? "Covers the top tier. Includes pistachios."
-                        : "Scattered across the exposed tiers."}</p>}
-            </section>
-        ))}
+    const activeAsset = groups.find(group => group.ids.includes(state.activeDecoration))?.asset;
+    const [expandedAsset, setExpandedAsset] = useState(activeAsset || groups[0]?.asset);
+
+    // A 3D click can select the same piece again after its card was collapsed.
+    useLayoutEffect(() => {
+        if (activeAsset) setExpandedAsset(activeAsset);
+    }, [activeAsset, scrollTarget]);
+
+    useEffect(() => {
+        const target = scrollTarget;
+        if (!target) return;
+        const frame = requestAnimationFrame(() => {
+            const root = containerRef.current;
+            const node = root?.querySelector(`[data-decoration-piece="${target.id}"]`)
+                || root?.querySelector(`[data-decoration-card="${target.id}"]`);
+            const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            node?.querySelector("button")?.focus({ preventScroll: true });
+            node?.scrollIntoView({ behavior: reduceMotion ? "instant" : "smooth", block: "start" });
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [scrollTarget]);
+
+    const handleSelectPiece = (id, shouldScroll) => {
+        state.setActiveDecoration(id);
+        setExpandedAsset(pieces.find(piece => piece.id === id)?.asset);
+        if (shouldScroll) onScrollTarget({ id });
+    };
+
+    const toggleAsset = (asset, selectId) => {
+        const opening = expandedAsset !== asset;
+        setExpandedAsset(opening ? asset : null);
+        if (opening && selectId) state.setActiveDecoration(selectId);
+    };
+
+    if (!groups.length) {
+        return <div className="mt-1 flex flex-col items-center rounded-xl border border-dashed border-[#E6CCA2] bg-[#FFFDF9] px-4 py-8 text-center">
+            <span aria-hidden="true" className="grid size-11 place-items-center rounded-full bg-[#FAE4CA]/70 text-[#A84E0E]">
+                <Sparkles size={20} />
+            </span>
+            <p className="mt-3 text-sm font-bold text-[#6E473B]">No decorations selected yet</p>
+            <p className="mt-1 max-w-[260px] text-xs leading-relaxed text-[#7E574C]">
+                Turn on toppers, flowers, or toppings to customize their details and move them on the map.
+            </p>
+            {onBrowseDecorations && <button type="button" onClick={onBrowseDecorations}
+                className={`mt-4 inline-flex cursor-pointer items-center justify-center rounded-xl bg-[#C05A11] px-4 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#A84E0E] active:scale-95 ${focus}`}>
+                Browse Decorations
+            </button>}
+        </div>;
+    }
+
+    return <div ref={containerRef} className="grid min-w-0 grid-cols-1 gap-3.5 text-xs font-semibold text-[#6E473B]">
+        {!!pieces.length && <PlacementMap pieces={pieces} onSelectPiece={handleSelectPiece} />}
+        <div className="grid min-w-0 grid-cols-1 gap-2">
+            <h5 className="text-xs font-bold text-[#A05A2C]">Active decoration controls</h5>
+            {groups.map(group => {
+                const { asset } = group;
+                const expanded = expandedAsset === asset;
+                if (!codes[asset]) {
+                    return <ScatterCard key={asset} group={group} expanded={expanded} onToggle={() => toggleAsset(asset, asset)} />;
+                }
+                const groupPieces = pieces.filter(piece => piece.asset === asset);
+                if (groupPieces.length === 1) {
+                    return <SinglePieceCard key={asset} group={group} piece={groupPieces[0]} expanded={expanded}
+                        onToggle={() => toggleAsset(asset, groupPieces[0].id)} />;
+                }
+                return <MultiPieceCard key={asset} group={group} groupPieces={groupPieces} expanded={expanded}
+                    onToggle={() => toggleAsset(asset, group.ids.includes(state.activeDecoration) ? state.activeDecoration : group.ids[0])} />;
+            })}
+        </div>
     </div>;
 }

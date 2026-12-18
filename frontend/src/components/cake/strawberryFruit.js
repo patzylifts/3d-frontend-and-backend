@@ -195,7 +195,6 @@ export function buildStrawberryFruit(scene, surface) {
         berries.setColorAt(i, new THREE.Color(0.92 + 0.08 * sin(i * 4), 0.97 + 0.03 * cos(i * 3), 1));
     });
     slice.castShadow = slice.receiveShadow = berries.castShadow = berries.receiveShadow = true;
-    slice.raycast = berries.raycast = () => null;
     group.add(slice, berries);
     group.dispose = () => {
         berries.dispose();
