@@ -148,7 +148,7 @@ export const DECORATION_OPTIONS = [
     { id: "mini_liquor", label: "Small Bottle", themeGroup: "All Themes", max: 5 },
     { id: "hershey_kisses", label: "Chocolate Kiss", themeGroup: "All Themes", max: 12 },
     { id: "ribbon", label: "Bow Ribbon", themeGroup: "All Themes" },
-    { id: "oreo", label: "Oreo Cookie", themeGroup: "All Themes" },
+    { id: "oreo", label: "Oreo Cookie", themeGroup: "All Themes", max: 5 },
     { id: "flower1", label: "Rose 1", themeGroup: "All Themes", max: 5 },
     { id: "flower2", label: "Rose 2", themeGroup: "All Themes", max: 5 },
     { id: "butterfly", label: "Butterfly", themeGroup: "All Themes", max: 5 },
@@ -418,7 +418,10 @@ export const CustomizationProvider = (props) => {
     const strawberryCream = selectedDecorations.includes("strawberry_cream");
     const [nutsSelected, setNutsSelected] = useState(!!initialState?.has_nuts && !strawberryCream);
     const nuts = nutsSelected && !strawberryCream;
-    const setNuts = value => setNutsSelected(!strawberryCream && value);
+    const setNuts = value => {
+        if (value && strawberryCream) removeDecoration("strawberry_cream");
+        setNutsSelected(value);
+    };
     const [activeDecoration, setActiveDecorationState] = useState(
         () => {
             const selected = getInitialSelectedDecorations(initialState);
@@ -433,18 +436,21 @@ export const CustomizationProvider = (props) => {
         }
     };
     const [transformMode, setTransformMode] = useState(null);
-    const [decorationTransforms, setDecorationTransforms] = useState(
-        () => initialState?.topping_layout?._decorations?.transforms && typeof initialState.topping_layout._decorations.transforms === "object"
-            ? legacyNumber && !savedCandles.numberCandle
-                ? { ...savedCandles._decorations.transforms, numberCandle: savedCandles._decorations.transforms.candle }
-                : initialState.topping_layout._decorations.transforms
-            : {}
-    );
-    const [decorationMetals, setDecorationMetals] = useState(
-        () => initialState?.topping_layout?._decorations?.metals && typeof initialState.topping_layout._decorations.metals === "object"
-            ? initialState.topping_layout._decorations.metals
-            : {}
-    );
+    const [decorationTransforms, setDecorationTransforms] = useState(() => {
+        const saved = savedCandles?._decorations?.transforms;
+        const transforms = typeof saved === "object" ? { ...saved } : {};
+        if (legacyNumber && !savedCandles.numberCandle && transforms.candle) transforms.numberCandle = transforms.candle;
+        if (transforms.figurine) {
+            transforms.figurine = { ...transforms.figurine };
+            delete transforms.figurine.color;
+        }
+        return transforms;
+    });
+    const [decorationMetals, setDecorationMetals] = useState(() => {
+        const metals = { ...savedCandles?._decorations?.metals };
+        delete metals.figurine;
+        return metals;
+    });
     const [loadingDecorations, setLoadingDecorations] = useState([]);
     const [butterflyColors, setButterflyColors] = useState(() => {
         const saved = initialState?.topping_layout?._decorations;
@@ -476,7 +482,7 @@ export const CustomizationProvider = (props) => {
     };
     const setSelectedDecoration = (decoration) => {
         if (decoration === "strawberry_cream") setNuts(false);
-        if (decoration === "giftbox" || decoration === "ball1" || isRose(decoration) || isShapeTopper(decoration)) trimCopies(decoration, 0);
+        if (decoration === "giftbox" || decoration === "ball1" || decoration === "oreo" || isRose(decoration) || isShapeTopper(decoration)) trimCopies(decoration, 0);
         if (OCCASION_TOPPER_IDS.has(decoration) && !OCCASION_TOPPERS_BY_THEME[cakeTheme]?.has(decoration)) return;
         if (OCCASION_TOPPER_IDS.has(decoration) && TOPPER_DECORATION_IDS.has(decoration)) trimCopies(decoration, 0);
         setSelectedDecorations((previous) => {
@@ -495,7 +501,7 @@ export const CustomizationProvider = (props) => {
         const max = DECORATION_OPTIONS.find(option => option.id === id)?.max;
         if (!max || !selectedDecorations.includes(id)) return;
         const count = Math.min(max, Math.max(1, Math.trunc(Number(value)) || 1));
-        if (id === "giftbox" || id === "ball1" || isRose(id) || isShapeTopper(id)) trimCopies(id, count);
+        if (id === "giftbox" || id === "ball1" || id === "oreo" || isRose(id) || isShapeTopper(id)) trimCopies(id, count);
         // Keep one price key per piece. Only scene instances need unique IDs.
         setSelectedDecorations(previous => [
             ...previous.filter(key => key !== id), ...Array(count).fill(id),
@@ -545,7 +551,7 @@ export const CustomizationProvider = (props) => {
         });
     };
     const setDecorationMetal = (decoration, metal) => {
-        if (!TOPPER_DECORATION_IDS.has(decoration) || !["gold", "silver"].includes(metal)) return;
+        if (decoration === "figurine" || !TOPPER_DECORATION_IDS.has(decoration) || !["gold", "silver"].includes(metal)) return;
         setDecorationMetals((previous) => ({ ...previous, [decoration]: metal }));
     };
     const setDecorationTransform = (decoration, transform) => {
@@ -560,6 +566,12 @@ export const CustomizationProvider = (props) => {
                 next = { ...previous[decoration], ...transform };
                 next.color = roseColor(asset, next.color);
                 next.size = next.size === "medium" ? "medium" : "small";
+            } else if (asset === "oreo") {
+                next = { ...previous[decoration], ...transform };
+                next.orientation = next.orientation === "upright" ? "upright" : "flat";
+            } else if (asset === "figurine") {
+                next = { ...previous[decoration], ...transform };
+                delete next.color;
             } else if (asset === "butterfly" || asset === "ball1") {
                 const size = transform.size ?? previous[decoration]?.size;
                 next = { ...previous[decoration], ...transform, size: size === "small" ? "small" : "medium" };
@@ -827,13 +839,12 @@ export const CustomizationProvider = (props) => {
 
     const getAddonPrice = (key) => {
         const configuredAddon = addonPrices.find((item) => item.key === key);
+        if (key === "candle_single" || key === "candle_number") {
+            return configuredAddon && configuredAddon.active !== false ? Number(configuredAddon.price) : DEFAULT_ADDON_PRICES[key];
+        }
         if (configuredAddon) return Number(configuredAddon.price);
 
         // Fallbacks if specific key not present
-        if (key === "candle_single" || key === "candle_number") {
-            const fallback = addonPrices.find((item) => item.key === "candle");
-            if (fallback) return Number(fallback.price);
-        }
         if (key.startsWith("chocolate_")) {
             const fallback = addonPrices.find((item) => item.key === "chocolate");
             if (fallback) return Number(fallback.price);
@@ -865,15 +876,8 @@ export const CustomizationProvider = (props) => {
             }
         };
 
-        // Candle pricing: single vs number
-        if (candle) {
-            const candleKey = candleMode === "number" ? "candle_number" : "candle_single";
-            addItem(
-                candleKey,
-                candleMode === "number" ? `Number Candle (#${candleNumber})` : "Single Candle",
-                getAddonPrice(candleKey)
-            );
-        }
+        if (singleCandle) addItem("candle_single", "Single Candle", getAddonPrice("candle_single"));
+        if (numberCandle) addItem("candle_number", `Number Candle (#${candleNumber})`, getAddonPrice("candle_number"));
 
         // Chocolate pricing: per piece, based on size.
         if (chocolate) {
@@ -909,6 +913,7 @@ export const CustomizationProvider = (props) => {
         }
 
         (selectedDecorations || []).forEach((decorationKey) => {
+            if (decorationKey === "candle_single" || decorationKey === "candle_number") return;
             const addon = addonPrices.find((item) => item.key === decorationKey);
             if (addon && addon.active !== false) {
                 addItem(decorationKey, addon.name || addon.label || null, Number(addon.price));

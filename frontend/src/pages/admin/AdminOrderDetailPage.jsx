@@ -4,6 +4,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { authFetch } from "../../utils/auth";
 import { getMediaUrl } from "../../utils/media";
 import { CustomCakeModal } from "../../components/admin/CustomCakeModal";
+import CandleCharges from "../../components/CandleCharges";
 import { getOrderStatusLabel } from "../../utils/orderStatus";
 import { FileText } from "lucide-react";
 import { InvoiceModal } from "../customer/CustomerOrdersPage";
@@ -156,6 +157,7 @@ export default function AdminOrderDetailPage() {
                                 <FileText className="w-3.5 h-3.5" /> Invoice PDF
                             </button>
                         </div>
+                        <CandleCharges items={order.items} />
                         <div className="flex justify-between text-xl font-black text-[#6E473B]">
                             <span>Total:</span> <span>₱{Number(order.total_amount).toLocaleString()}</span>
                         </div>

@@ -1,5 +1,20 @@
 import { normalizeCakeMessage } from "./cakeMessage.js";
 
+export function candleSummary(design) {
+    const { candle, numberCandle } = design?.topping_layout || {};
+    const legacyNumber = (design?.candle_mode || candle?.mode) === "number";
+    const legacy = design?.has_candle && candle?.enabled == null && numberCandle?.enabled == null;
+    const color = design?.candle_color || candle?.color || "gold";
+    const items = [];
+    if (candle?.enabled || (legacy && !legacyNumber)) {
+        items.push({ key: "candle_single", label: "Single Candle", color });
+    }
+    if (numberCandle?.enabled || (legacy && legacyNumber)) {
+        items.push({ key: "candle_number", label: `Number Candle (#${design.candle_number || 1})`, color: numberCandle?.color || color });
+    }
+    return items;
+}
+
 export function createCakeCustomization(state, { tier, labels, previewImage }) {
     const layerFlavors = state.tierFlavorLabels.slice(0, labels.length);
     // Copy the complete design at submission time so later builder edits cannot

@@ -10,7 +10,7 @@ const codes = {
     birthday_topper1: "BT1", birthday_topper2: "BT2", wedding_topper: "WT", happy_anniv_topper: "AT",
     love_topper: "LT", congrats_topper: "CT", figurine: "F", ginko_leaf: "GL", cute_flower: "WF",
     heart_topper: "HT", star_topper: "ST",
-    giftbox: "G", mini_liquor: "L", hershey_kisses: "K", ribbon: "BR", oreo: "O", flower1: "R1-",
+    giftbox: "G", mini_liquor: "L", hershey_kisses: "K", ribbon: "BR", oreo: "OR-", flower1: "R1-",
     flower2: "R2-", butterfly: "BF", ball1: "GB", chocolate: "C", cherry: "CH", balls: "B", candle: "SC", numberCandle: "NC",
 };
 const typeColors = {
@@ -93,7 +93,7 @@ function PlacementMap({ pieces, onSelectPiece }) {
             </span>
         </div>
         <p className="mt-1 font-normal leading-relaxed text-[#7E574C]">
-            Drag a marker to move a piece. Single Candle stays on top. Number Candle can move between tiers.
+            Drag a marker to move a piece. Single Candle stays on top. Number Candle stays on the front half of each tier.
         </p>
         <DndContext sensors={sensors}
             onDragStart={({ active }) => {
@@ -191,7 +191,7 @@ function pieceInfo(state, group, id, index) {
         : asset === "butterfly" ? BUTTERFLY_COLORS : null;
     const metal = asset === "candle" ? state.candleMetal
         : asset === "numberCandle" ? layout.color === "gold" ? "gold" : "silver"
-        : TOPPER_DECORATION_IDS.has(asset) ? state.decorationMetals[asset] || "gold" : null;
+        : asset !== "figurine" && TOPPER_DECORATION_IDS.has(asset) ? state.decorationMetals[asset] || "gold" : null;
     const color = rose ? roseColor(asset, transform?.color)
         : giftPalette ? giftBoxColor(transform?.color)
         : asset === "butterfly" ? BUTTERFLY_COLORS[state.butterflyColors[id] || "red"]
@@ -204,12 +204,18 @@ function pieceInfo(state, group, id, index) {
         label: rose || shapeTopper ? `${label} · Piece ${index + 1}` : max ? `${label} ${index + 1}` : label };
 }
 
-function PieceControls({ piece }) {
+function PieceControls({ piece, tier }) {
     const { id, asset, index, label, sizes, size, palette, color, metal, layout } = piece;
-    const { setDecorationTransform, setButterflyColor,
+    const { decorationTransforms, setDecorationTransform, setButterflyColor,
         setCandleColor, setDecorationMetal, setToppingSize, setChocolateRotation } = useCustomization();
     return <div className="grid min-w-0 grid-cols-1 gap-2.5">
         {asset === "numberCandle" && <NumberCandleControls />}
+        {asset === "oreo" && (tier === 0 ? <>
+            <span>Orientation</span>
+            <Choices label={label + " orientation"} options={["Lay Flat", "Stand Up"]}
+                selected={decorationTransforms[id]?.orientation === "upright" ? "Stand Up" : "Lay Flat"}
+                change={value => setDecorationTransform(id, { orientation: value === "Stand Up" ? "upright" : "flat" })} />
+        </> : <p>Stand Up. Change orientation on the top tier only.</p>)}
         {metal && <>
             <span>{asset === "candle" || asset === "numberCandle" ? "Candle" : "Topper"} color</span>
             <Choices label={label + " color"} options={["gold", "silver"]} selected={metal}
@@ -264,7 +270,7 @@ function PieceRow({ piece }) {
     const { activeDecoration, setActiveDecoration } = useCustomization();
     const marker = useToppingDragMarker(id);
     const selected = activeDecoration === id;
-    const adjustable = !!(sizes || palette || metal);
+    const adjustable = !!(sizes || palette || metal || piece.asset === "oreo");
     const location = marker ? tierLabel(marker.tier, marker.rings.length) + (marker.wall ? " wall" : "") : "Loading";
     return <div data-decoration-piece={id} className={`scroll-mt-16 scroll-mb-24 lg:scroll-mt-24 lg:scroll-mb-6 min-w-0 rounded-lg border ${selected ? "border-[#C05A11] bg-[#FFF8EE]" : "border-[#ECD9B4] bg-[#FFFDF9]"}`}>
         <button type="button" aria-pressed={selected} aria-expanded={adjustable ? selected : undefined}
@@ -282,7 +288,7 @@ function PieceRow({ piece }) {
             </span>
         </button>
         {selected && adjustable && <div className="px-2.5 pb-3 pt-1">
-            <PieceControls piece={piece} />
+            <PieceControls piece={piece} tier={marker?.tier} />
         </div>}
     </div>;
 }
@@ -292,7 +298,7 @@ function SinglePieceCard({ group, piece, expanded, onToggle }) {
     const { activeDecoration } = useCustomization();
     const marker = useToppingDragMarker(piece.id);
     const selected = activeDecoration === piece.id;
-    const adjustable = !!(piece.sizes || piece.palette || piece.metal);
+    const adjustable = !!(piece.sizes || piece.palette || piece.metal || asset === "oreo");
     const location = marker ? tierLabel(marker.tier, marker.rings.length) + (marker.wall ? " wall" : "") : "Loading";
     return <section data-decoration-card={asset} data-decoration-piece={piece.id} aria-label={label}
         className={`scroll-mt-16 scroll-mb-24 lg:scroll-mt-24 lg:scroll-mb-6 min-w-0 rounded-xl border transition-colors ${selected ? "border-[#C05A11] bg-[#FFF8EE]" : "border-[#E6CCA2] bg-white"}`}>
@@ -314,7 +320,7 @@ function SinglePieceCard({ group, piece, expanded, onToggle }) {
                 <span className="text-xs font-semibold text-[#6E473B]">Count (max {max})</span>
                 <QuantityInput asset={asset} label={label} value={group.ids.length} max={max} onChange={change} />
             </div>}
-            {adjustable ? <PieceControls piece={piece} />
+            {adjustable ? <PieceControls piece={piece} tier={marker?.tier} />
                 : !max && <p className="font-normal text-[#7E574C]">Drag this piece on the cake or placement map to move it.</p>}
         </div>}
     </section>;

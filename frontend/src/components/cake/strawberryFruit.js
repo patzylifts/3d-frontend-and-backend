@@ -70,8 +70,8 @@ function strawberryGeometry(half) {
         const fleck = sin(59 * a + phi) * cos(85 * phi + a);
         const p = skin(phi, a, 0.031 * pit + 0.0018 * fleck * sin(phi));
         positions.push(p.x, p.y, p.z);
-        const shade = 0.43 + 0.17 * v + 0.055 * sin(a * 4 + phi * 7) + 0.035 * fleck - 0.31 * pit;
-        colors.push(shade, 0.004 + 0.012 * v, 0.006 + 0.004 * sin(phi * 4));
+        const shade = 0.51 + 0.21 * v + 0.055 * sin(a * 4 + phi * 7) + 0.025 * fleck - 0.34 * pit;
+        colors.push(shade, 0.007 + 0.017 * v, 0.009 + 0.004 * sin(phi * 4));
     });
     finishPart(0);
 
@@ -88,14 +88,14 @@ function strawberryGeometry(half) {
                 .addScaledVector(normal, -0.022 * r * sin(tau * u));
             positions.push(q.x, q.y, q.z);
             const gold = 0.72 + 0.18 * cos(a * 17 + phi * 9) - 0.13 * v;
-            colors.push(gold, 0.46 * gold, 0.047 * gold);
+            colors.push(gold, 0.58 * gold, 0.075 * gold);
         });
     }
     finishPart(1);
 
     for (let leaf = 0; leaf < 8; leaf++) {
         const a = leaf * tau / 8 + 0.15 * sin(leaf * 7);
-        const reach = half ? 0.53 + 0.12 * cos(leaf * 5) : 0.99 + 0.04 * cos(leaf * 5);
+        const reach = half ? 0.53 + 0.12 * cos(leaf * 5) : 1.06 + 0.055 * cos(leaf * 5);
         grid(10, 22, (u, v) => {
             const side = 2 * u - 1;
             const r = reach * v;
@@ -103,7 +103,7 @@ function strawberryGeometry(half) {
             const span = 0.13 * side * sin(PI * v) ** 0.8 * (1 + 0.045 * sin(48 * v));
             const fold = 0.05 * side ** 2 + 0.018 * vein;
             const z = half ? -1.01 - 0.19 * sin(PI * v) - 0.15 * v * sin(a * 3) - fold
-                : -1 + 0.63 * v ** 1.7 - fold;
+                : -1 + 0.58 * v ** 2 + (0.19 + 0.09 * sin(a * 3)) * v ** 7 - fold;
             positions.push(r * cos(a) - span * sin(a), r * sin(a) + span * cos(a) - (half ? 0.24 * v : 0), z);
             const light = 0.7 + 0.24 * cos(leaf * 4) + 0.3 * vein + 0.06 * sin(62 * v - 12 * abs(side));
             colors.push(0.13 * light, 0.31 * light, 0.023 * light);
@@ -168,7 +168,7 @@ function cutFlesh() {
 
 export function buildStrawberryFruit(scene, surface) {
     const group = new THREE.Group();
-    const wet = { envMap: scene.environment ?? null, metalness: 0, roughness: 0.4, clearcoat: 0.35,
+    const wet = { envMap: scene.environment ?? null, metalness: 0, roughness: 0.36, clearcoat: 0.35,
         clearcoatRoughness: 0.2, envMapIntensity: 0.32, ior: 1.35 };
     const materials = [
         new THREE.MeshPhysicalMaterial({ ...wet, vertexColors: true }),

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { authFetch } from "../../utils/auth";
 import { CustomCakeModal } from "../../components/admin/CustomCakeModal";
+import CandleCharges from "../../components/CandleCharges";
 import { getOrderStatusLabel } from "../../utils/orderStatus";
 import { AlertTriangle, Cake, CalendarDays, CheckCircle2, Clock3, SquarePen } from "lucide-react";
 import { useCustomerDialog } from "../../context/CustomerDialogContext";
@@ -441,6 +442,7 @@ export default function CustomerOrderDetailPage() {
                             <h3 className="text-lg font-bold text-[#844414] border-b border-stone-100 pb-2">Order Summary</h3>
 
                             <div className="space-y-2 text-sm">
+                                <CandleCharges items={order.items} />
                                 <div className="flex justify-between items-center">
                                     <span className="text-stone-500 font-medium">Total Amount:</span>
                                     <span className="text-base font-black text-[#844414]">₱{Number(order.total_amount).toLocaleString()}</span>
