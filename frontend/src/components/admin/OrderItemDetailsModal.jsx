@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import { Cake, Cherry, Cookie, Flame, Flower2, MessageSquare, Palette, Ruler, Sparkles, Wheat, X } from "lucide-react";
 import { defaultCakeColor, roseLabels } from "../../contexts/Customization";
+import { candleSummary } from "../../utils/cakeCustomization";
 
 const MESSAGE_COLORS = {
     "#EF4444": "Red", "#FACC15": "Yellow", "#22C55E": "Green",
@@ -60,15 +61,13 @@ export default function OrderItemDetailsModal({ item, onClose }) {
     const messageColor = details.inscription_color || "#EF4444";
     const messageColorName = MESSAGE_COLORS[messageColor.toUpperCase()] || "Custom";
     const icingColorName = ICING_COLORS[details.icing_color?.toUpperCase()] || "Custom";
-    const candleLayout = details.topping_layout?.candle || {};
-    const candleMode = details.candle_mode || candleLayout.mode || "gold";
-    const candleColor = details.candle_color || candleLayout.color || "gold";
     const tierFlavors = Object.entries(details.tier_flavors || {});
     const addons = [
-        ["candle", "Candle", Flame], ["chocolate", "Chocolate", Cookie],
+        ["chocolate", "Chocolate", Cookie],
         ["balls", "Balls", Sparkles], ["nuts", "Nuts", Wheat],
         ["cherry", "Cherry", Cherry], ["sprinkles", "Sprinkles", Sparkles],
     ].filter(([key]) => details[`has_${key}`]);
+    addons.unshift(...candleSummary(details).map(({ key, label, color }) => [key, `${label} (${color})`, Flame]));
     for (const label of roseLabels(details.topping_layout)) addons.push([label, label, Flower2]);
 
     return (
@@ -171,9 +170,7 @@ export default function OrderItemDetailsModal({ item, onClose }) {
                             {addons.length ? addons.map(([key, label, Icon]) => {
                                 const layout = details.topping_layout?.[key];
                                 const count = Array.isArray(layout) ? layout.length : 1;
-                                const description = key === "candle"
-                                    ? candleMode === "number" ? ` — Number ${details.candle_number || 1} (${candleColor})` : " — Single (gold)"
-                                    : count > 1 ? ` × ${count}` : "";
+                                const description = count > 1 ? ` × ${count}` : "";
                                 return (
                                     <span key={key} className="flex items-center gap-1 rounded-md border border-stone-200 bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700">
                                         <Icon aria-hidden="true" className="h-3.5 w-3.5" /> {label}{description}

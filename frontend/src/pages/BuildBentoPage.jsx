@@ -397,7 +397,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         singleCandle, setSingleCandle, numberCandle, setNumberCandle,
         chocolate, setChocolate,
         balls, setBalls,
-        nuts, setNuts, strawberryCream,
+        nuts, setNuts,
         cherry, setCherry,
         sprinkles, setSprinkles,
         generateRandomCake,
@@ -1161,7 +1161,6 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                 { label: "Cherry", Icon: Cherry, value: cherry, set: setCherry },
                                 { label: "Sprinkles", Icon: Sparkles, value: sprinkles, set: setSprinkles },
                             ]) {
-                                if (key === "nuts" && strawberryCream) continue;
                                 cards.set(key, renderToggle({
                                     id: key, label, Icon, isOn: value,
                                     onClick: () => {
@@ -1179,6 +1178,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                     <div key={heading} className="mt-3 first:mt-0">
                                         <h4 className="text-[11px] font-semibold tracking-wide uppercase text-[#A05A2C] mb-1.5">{heading}</h4>
                                         <div className="grid grid-cols-2 gap-2.5 items-stretch">{items}</div>
+                                        {ids.includes("nuts") && <p className="mt-2 text-xs text-[#7E574C]">Choose either Strawberry and Cream or Nuts.</p>}
                                     </div>
                                 );
                             });

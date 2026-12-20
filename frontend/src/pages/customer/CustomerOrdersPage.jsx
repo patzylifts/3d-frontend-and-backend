@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { authFetch } from "../../utils/auth";
 import { getOrderStatusLabel } from "../../utils/orderStatus";
 import { roseLabels } from "../../contexts/Customization";
+import { candleSummary } from "../../utils/cakeCustomization";
 import { CustomCakeModal } from "../../components/admin/CustomCakeModal";
 import spcLogo from "../../assets/images/spc.png";
 import "../../styles/order-invoice.css";
@@ -114,7 +115,7 @@ function OrderItemsList({ items = [], orderId, onItemClick }) {
                                             Flavor: {cust.flavor}
                                         </span>
                                     )}
-                                    {roseLabels(cust.topping_layout).map(label => (
+                                    {[...candleSummary(cust).map(c => c.label), ...roseLabels(cust.topping_layout)].map(label => (
                                         <span key={label} className="bg-[#FAF5EB] px-2.5 py-0.5 rounded-lg font-semibold border border-[#F3E5D0]">{label}</span>
                                     ))}
                                     {cust.size && (
@@ -222,7 +223,7 @@ export function InvoiceModal({ order, onClose }) {
                                 {items.map((item, idx) => {
                                     const customization = item.customization;
                                     const flavors = Object.entries(customization?.tier_flavors || {}).map(([tier, flavor]) => `${tier}: ${flavor}`).join(" • ");
-                                    const details = customization && [customization.shape, flavors || customization.flavor, customization.size, ...roseLabels(customization.topping_layout)].filter(Boolean).join(" • ");
+                                    const details = customization && [customization.shape, flavors || customization.flavor, customization.size, ...candleSummary(customization).map(c => c.label), ...roseLabels(customization.topping_layout)].filter(Boolean).join(" • ");
                                     return (
                                         <tr key={item.id || idx}>
                                             <td>

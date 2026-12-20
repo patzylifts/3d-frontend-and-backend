@@ -86,15 +86,30 @@ function softenFrosting(shader) {
         "#include <map_fragment>\n diffuseColor.rgb = mix(diffuse, diffuseColor.rgb, 0.55);");
 }
 
+function softenCream(shader) {
+    softenFrosting(shader);
+    // A dark roughness texel should still look like cream under the key light.
+    shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>",
+        "#include <roughnessmap_fragment>\n roughnessFactor = mix(roughness, roughnessFactor, 0.1);");
+}
+
 export function createCakeMaterials(texture, colors, envMap, underIcing = false) {
     const frosting = isFrosting(texture.applied);
-    return colors.map(color => new THREE.MeshStandardMaterial({
+    const cream = texture.applied === "cream";
+    const Material = cream ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+    return colors.map(color => new Material({
         ...texture.maps,
         color,
         roughness: frosting ? 0.8 : 1, metalness: 0, envMapIntensity: 0.35, envMap,
         normalScale: new THREE.Vector2().setScalar(frosting ? 0.55 : 1),
         bumpScale: frosting ? 0.006 : 0.012,
         ...(frosting && { onBeforeCompile: softenFrosting }),
+        ...(cream && {
+            roughness: 0.56, clearcoat: 0.16, clearcoatRoughness: 0.48,
+            sheen: 0.25, sheenColor: color, sheenRoughness: 0.7,
+            normalScale: new THREE.Vector2(0.24, 0.24), bumpScale: 0.002,
+            onBeforeCompile: softenCream,
+        }),
         // The rectangular cake cap and icing are less than 0.0002 units apart.
         polygonOffset: underIcing, polygonOffsetFactor: 0.25, polygonOffsetUnits: 40,
     }));

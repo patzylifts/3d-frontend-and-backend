@@ -241,6 +241,32 @@ test("a rose dropped on a topper settles beside its lettering without moving the
 });
 
 for (const round of [true, false]) {
+    test(`number candles stay in front through drags and drops, round=${round}`, () => {
+        const { add, placement, drag, state } = setup(round, 4);
+        const candle = add("numberCandle", 0.18, 0.4).entry;
+        assert.ok(candle.hit.point.z > 0.1);
+        for (const [tier, z] of [[3, 1.125], [2, 1.375], [1, 1.625], [4, 0.5]]) {
+            placement.beginGizmo(candle.id);
+            placement.dragGizmo(candle.id, new Matrix4().makeTranslation(0, 0, z));
+            placement.end();
+            assert.ok(Math.abs(candle.hit.point.y - tier) < 1e-6);
+            assert.ok(candle.hit.point.z > 0);
+        }
+        add("candle", 0.15, 0.4, true);
+        drag(candle, new Vector3(0, 4, -0.8));
+        assert.ok(candle.hit.point.z >= 0);
+        placement.moveMarker(candle.id, 50, 0);
+        assert.ok(candle.hit.point.z >= 0);
+        placement.end();
+        assert.ok(candle.hit.point.z >= 0);
+        state.camera.position.set(9, 6, 0);
+        placement.beginGizmo(candle.id);
+        placement.dragGizmo(candle.id, new Matrix4().makeTranslation(-1.4, 0, 1.12));
+        assert.ok(candle.hit.point.x >= -1e-8);
+        placement.end();
+        assert.ok(candle.hit.point.x >= -1e-8);
+    });
+
     test(`independent candles and pass-through on ${round ? "round" : "rectangular"} tiers`, () => {
         const { add, placement, markers, customization, controls } = setup(round, 4);
         const single = add("candle", 0.12, 0.4, true).entry;
@@ -408,7 +434,7 @@ test("Gold Ball replaces the pearl texture on the clone only", () => {
 });
 
 test("Oreo switches between flat and upright without lifting its bottom off the frosting", () => {
-    const { group, placement } = setup(false, 2);
+    const { group, placement, customization } = setup(false, 2);
     const scene = new Group();
     scene.add(new Mesh(new BoxGeometry(0.3, 0.08, 0.3)));
     scene.children[0].rotation.x = Math.PI / 2;
@@ -417,6 +443,13 @@ test("Oreo switches between flat and upright without lifting its bottom off the 
     group.add(root);
     root.add(model.object);
     placement.register("oreo", root, model.bounds, false, null, model.contacts, model.upright);
+    for (const orientation of ["upright", "flat"]) {
+        customization.setDecorationTransform("oreo", { orientation });
+        placement.updateSizes(0.016);
+        const box = new Box3().setFromObject(root, true);
+        assert.ok(Math.abs(box.min.y - 2.002) < 1e-6);
+        assert.ok(Math.abs(box.max.z - box.min.z - (orientation === "flat" ? 0.3 : 0.08)) < 1e-6);
+    }
     placement.beginGizmo("oreo");
     for (const [z, y, height] of [[0, 2, 0.08], [1.125, 1, 0.3], [0, 2, 0.08]]) {
         placement.dragGizmo("oreo", new Matrix4().makeTranslation(0, 0, z));

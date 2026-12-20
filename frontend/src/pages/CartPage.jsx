@@ -2,6 +2,8 @@ import { useCart } from "../context/CartContext";
 import { Link, useNavigate } from "react-router-dom";
 import CakePreview3D from "../components/admin/CakePreview3D";
 import { defaultCakeColor, roseLabels } from "../contexts/Customization";
+import { candleSummary } from "../utils/cakeCustomization";
+import CandleCharges from "../components/CandleCharges";
 import {
     ShoppingBag,
     Cake,
@@ -98,20 +100,13 @@ function CartPage() {
                                             {item.is_custom_cake && (() => {
                                                 const d = item.customization_detail;
                                                 const tierFlavors = Object.entries(d.tier_flavors || {});
-                                                const candleLayout = d.topping_layout?.candle || {};
-                                                const candleMode = d.candle_mode || candleLayout.mode || "gold";
-                                                const candleColor = d.candle_color || candleLayout.color || "gold";
+                                                const candles = candleSummary(d);
                                                 const messageText = d.inscription_text || d.message || "";
                                                 const messageColor = d.inscription_color || "#EF4444";
                                                 const messageColorName = INSCRIPTION_COLOR_NAMES[messageColor.toUpperCase()] || "Custom";
                                                 const icingColorName = ICING_COLOR_NAMES[d.icing_color?.toUpperCase()] || "Custom";
-                                                const candleDescription = d.has_candle
-                                                    ? candleMode === "number"
-                                                        ? `Number ${d.candle_number || 1} (${candleColor})`
-                                                        : "Single (gold)"
-                                                    : null;
                                                 const addons = [
-                                                    d.has_candle && { label: "Candle", Icon: Flame },
+                                                    ...candles.map(({ label }) => ({ label, Icon: Flame })),
                                                     d.has_chocolate && { label: "Chocolate", Icon: Cookie },
                                                     d.has_balls && { label: "Balls", Icon: Sparkles },
                                                     d.has_nuts && { label: "Nuts", Icon: Wheat },
@@ -216,18 +211,12 @@ function CartPage() {
                                                             </span>
                                                         </div>
 
-                                                        {d.has_candle && (
-                                                            <div className="flex justify-between items-center pt-1">
-                                                                <span className="font-medium text-stone-400 flex items-center gap-1"><Flame className="w-3.5 h-3.5" /> Candle</span>
-                                                                <span className="font-semibold text-stone-700">{candleDescription}</span>
+                                                        {candles.map(({ key, label, color }) => (
+                                                            <div key={key} className="flex justify-between items-center pt-1">
+                                                                <span className="font-medium text-stone-400 flex items-center gap-1"><Flame className="w-3.5 h-3.5" /> {label}</span>
+                                                                <span className="font-semibold text-stone-700">{color}</span>
                                                             </div>
-                                                        )}
-
-                                                        {d.has_candle && candleMode === "number" && (
-                                                            <div className="text-[11px] text-stone-500 pt-1">
-                                                                Number candle color: {candleColor}
-                                                            </div>
-                                                        )}
+                                                        ))}
 
                                                         {/* Add-ons */}
                                                         <div className="flex flex-col gap-1 pt-2 border-t border-stone-200/60">
@@ -294,6 +283,7 @@ function CartPage() {
                             <h3 className="text-lg font-bold text-[#844414] mb-4 border-b border-stone-100 pb-2">Order Summary</h3>
 
                             <div className="space-y-3 mb-6 text-sm">
+                                <CandleCharges items={cartItems} />
                                 <div className="flex justify-between text-stone-500">
                                     <span>Subtotal</span>
                                     <span className="font-medium text-stone-800">₱{Number(total).toFixed(2)}</span>

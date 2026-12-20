@@ -220,7 +220,7 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
         const wings = model.object.getObjectByName("butterfly_color");
         wings.material.color.set(BUTTERFLY_COLORS[butterflyColor] || BUTTERFLY_COLORS.red);
     }, [asset, model, butterflyColor]);
-    const metallic = topOnly || asset === "candle_number";
+    const metallic = asset !== "figurine" && (topOnly || asset === "candle_number");
     const material = useMemo(() => metallic ? new THREE.MeshStandardMaterial({
         metalness: 0.9, roughness: 0.3, envMapIntensity: 0.65,
     }) : null, [metallic]);

@@ -8,7 +8,7 @@ import { DEFAULT_CAKE_MESSAGE_LAYOUT, normalizeCakeMessage, normalizeCakeMessage
 import { DEFAULT_CHOCOLATE_LAYOUT, hydrateChocolateLayouts, resizeChocolateLayouts } from "../src/utils/chocolateQuantity.js";
 import { updateChocolateRotation } from "../src/utils/chocolateRotation.js";
 import { CAKE_TEXTURES, createCakeMaterials, loadCakeTexture } from "../src/components/cake/cakeTextures.js";
-import { createCakeCustomization } from "../src/utils/cakeCustomization.js";
+import { candleSummary, createCakeCustomization } from "../src/utils/cakeCustomization.js";
 import * as tierConfig from "../src/components/cake/tierConfig.js";
 
 async function compile(relativePath, names) {
@@ -48,11 +48,45 @@ function createBuilder(initialState) {
     return { ...exports, render, select };
 }
 
-test("Strawberry and Cream excludes added nuts without changing tier flavors", () => {
+test("each enabled candle contributes one line and one charge, including after reload", () => {
+    const builder = createBuilder();
+    builder.render().setCandleNumber(37);
+    const single = { key: "candle_single", label: "Single Candle", quantity: 1, amount: 50 };
+    const number = { key: "candle_number", label: "Number Candle (#37)", quantity: 1, amount: 100 };
+    for (const expected of [[single, number], [number], [single], []]) {
+        builder.render().setSingleCandle(expected.includes(single));
+        builder.render().setNumberCandle(expected.includes(number));
+        assert.deepEqual(candleSummary(saveDesign(builder)).map(item => item.label), expected.map(item => item.label));
+        for (const state of [builder.render(), createBuilder(saveDesign(builder)).render()]) {
+            const { base, items } = state.getPriceBreakdown();
+            assert.deepEqual(plain(items), expected);
+            assert.equal(state.calculatePrice(), base + expected.reduce((sum, item) => sum + item.amount, 0));
+        }
+    }
+});
+
+test("Oreo keeps five independent poses and figurine ignores stale colors", () => {
+    const b = createBuilder({ cake_theme: "wedding", topping_layout: { _decorations: {
+        selected: ["figurine", "oreo"], metals: { figurine: "gold" },
+        transforms: { figurine: { color: "red", spin: 1 } },
+    } } });
+    b.render().setDecorationCount("oreo", 7);
+    b.render().setDecorationTransform("oreo-4", { orientation: "upright" });
+    b.render().setDecorationTransform("oreo-4", { spin: 1 });
+    b.render().setDecorationMetal("figurine", "silver");
+    const saved = saveDesign(b).topping_layout._decorations;
+    assert.equal(saved.selected.filter(id => id === "oreo").length, 5);
+    assert.deepEqual(saved.transforms["oreo-4"], { orientation: "upright", spin: 1 });
+    assert.deepEqual(saved.transforms.figurine, { spin: 1 });
+    assert.equal(saved.metals.figurine, undefined);
+    b.render().setDecorationCount("oreo", 2);
+    assert.equal(b.render().decorationTransforms["oreo-4"], undefined);
+});
+
+test("Strawberry and Cream and nuts replace each other without changing tier flavors", () => {
     const builder = createBuilder({ has_nuts: true, has_sprinkles: true });
     const flavors = saveDesign(builder).tier_flavors;
     builder.render().setSelectedDecoration("strawberry_cream");
-    builder.render().setNuts(true);
     const saved = saveDesign(builder);
     assert.equal(saved.has_nuts, false);
     assert.equal(saved.has_sprinkles, true);
@@ -60,9 +94,10 @@ test("Strawberry and Cream excludes added nuts without changing tier flavors", (
     const restored = createBuilder({ ...saved, has_nuts: true });
     assert.equal(restored.render().strawberryCream, true);
     assert.equal(restored.render().nuts, false);
-    restored.render().setSelectedDecoration("strawberry_cream");
     restored.render().setNuts(true);
     assert.equal(restored.render().nuts, true);
+    assert.equal(restored.render().strawberryCream, false);
+    assert.equal(saveDesign(restored).topping_layout._decorations.selected.includes("strawberry_cream"), false);
 });
 
 test("cherries discard saved sizes, ignore size edits, and save only their fixed-size placements", () => {
@@ -428,9 +463,16 @@ test("texture sets load on demand, retry failures, and cache maps with the corre
         const [mat] = createCakeMaterials({ applied: key, maps }, ["#ff0000"], null);
         assert.equal(mat.color.getHexString(), "ff0000");
         const frosting = key === "cream" || key === "buttercream";
-        assert.equal(mat.roughness, frosting ? 0.8 : 1);
-        assert.equal(mat.bumpScale, frosting ? 0.006 : 0.012);
-        assert.equal(mat.normalScale.x, frosting ? 0.55 : 1);
+        if (key === "cream") {
+            assert.ok(mat.isMeshPhysicalMaterial);
+            assert.deepEqual([mat.roughness, mat.clearcoat, mat.clearcoatRoughness, mat.sheen, mat.sheenRoughness],
+                [0.56, 0.16, 0.48, 0.25, 0.7]);
+            assert.ok(mat.bumpScale < 0.006 && mat.normalScale.x < 0.55);
+        } else {
+            assert.equal(mat.roughness, frosting ? 0.8 : 1);
+            assert.equal(mat.bumpScale, frosting ? 0.006 : 0.012);
+            assert.equal(mat.normalScale.x, frosting ? 0.55 : 1);
+        }
         assert.equal(mat.envMapIntensity, 0.35);
         assert.equal(mat.metalness, 0);
         assert.equal(mat.map.colorSpace, THREE.SRGBColorSpace);

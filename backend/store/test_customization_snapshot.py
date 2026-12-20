@@ -5,7 +5,7 @@ from django.contrib.auth.models import User
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from .models import CakeCustomization, CartItem, CustomCakePricing, UserProfile
+from .models import AddonPricing, CakeCustomization, CartItem, CustomCakePricing, UserProfile
 
 
 class CustomizationSnapshotTests(APITestCase):
@@ -76,6 +76,32 @@ class CustomizationSnapshotTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         actual = {item["customization"]["id"]: item["customization"] for item in response.data["items"]}
         self.assertEqual(actual, {snapshot["id"]: snapshot for snapshot in expected})
+
+    def test_candles_are_priced_independently_in_cart_and_order(self):
+        prices = {"candle_single": "45.50", "candle_number": "110.00"}
+        for key, price in prices.items():
+            AddonPricing.objects.update_or_create(key=key, defaults={"name": key, "price": price})
+        design = self.design()
+        design.update(has_chocolate=False, has_cherry=False, has_nuts=False)
+        snapshots = []
+        for single, number, total in [
+            (True, True, "1755.50"), (False, True, "1710.00"),
+            (True, False, "1645.50"), (False, False, "1600.00"),
+        ]:
+            with self.subTest(single=single, number=number):
+                design["has_candle"] = single or number
+                design["candle_mode"] = "number" if number else "gold"
+                design["topping_layout"]["candle"].update(enabled=single, mode=design["candle_mode"])
+                design["topping_layout"]["numberCandle"] = {"enabled": number, "color": "gold"}
+                snapshot = self.add_design(design)
+                snapshots.append(snapshot)
+                self.assertEqual(snapshot["price"], total)
+                self.assertEqual(snapshot.get("candle_prices", {}), {
+                    **({"candle_single": "45.50"} if single else {}),
+                    **({"candle_number": "110.00"} if number else {}),
+                })
+        order = self.checkout()
+        self.assert_order_designs(f"/api/orders/customer/orders/{order}/", snapshots)
 
     def test_each_cart_and_order_item_keeps_its_complete_immutable_design(self):
         first = self.add_design(self.design())

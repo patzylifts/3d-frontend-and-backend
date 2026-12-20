@@ -590,7 +590,17 @@ def add_custom_cake_to_cart(request):
         data = serializer.validated_data
 
         try:
-            price = calculate_custom_cake_price(
+            layout = data.get("topping_layout") or {}
+            if not isinstance(layout, dict):
+                return Response({"topping_layout": "Invalid topping layout."}, status=400)
+            single = layout.get("candle", {})
+            number = layout.get("numberCandle", {})
+            if not all(isinstance(item, dict) and isinstance(item.get("enabled", False), bool)
+                       for item in (single, number)):
+                return Response({"topping_layout": "Invalid candle selection."}, status=400)
+            if "enabled" in single or "enabled" in number:
+                data["has_candle"] = single.get("enabled", False) or number.get("enabled", False)
+            price, candle_prices = calculate_custom_cake_price(
                 tier=data.get("tier"),
                 size=data.get("size"),
                 flavor=data.get("flavor"),
@@ -616,7 +626,10 @@ def add_custom_cake_to_cart(request):
                     else []
                 ),
                 shape=data.get("shape", "round"),
-                candle_mode=(data.get("topping_layout") or {}).get("candle", {}).get("mode", "gold"),
+                candle_mode=single.get("mode", "gold"),
+                single_candle=single.get("enabled"),
+                number_candle=number.get("enabled"),
+                include_candle_prices=True,
             )
         except CustomCakePricing.DoesNotExist:
             return Response({
@@ -630,6 +643,9 @@ def add_custom_cake_to_cart(request):
                 price,
                 customization_id=customization_record.id,
             )
+
+            if candle_prices:
+                customization_snapshot["candle_prices"] = candle_prices
 
             # Get or create the user's cart and add the custom cake atomically.
             cart, _ = Cart.objects.get_or_create(user=request.user)

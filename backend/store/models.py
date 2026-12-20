@@ -173,6 +173,7 @@ def get_default_custom_cake_price(*, shape="round", tier, size, flavor):
         raise CustomCakePricing.DoesNotExist
 
 def calculate_custom_cake_price(*, shape="round", tier, size, flavor, has_candle=False, candle_mode="gold",
+                                single_candle=None, number_candle=None, include_candle_prices=False,
                                 has_chocolate=False, chocolate_size="medium", chocolate_sizes=None,
                                 has_balls=False, balls_size="medium",
                                 has_nuts=False,
@@ -194,8 +195,14 @@ def calculate_custom_cake_price(*, shape="round", tier, size, flavor, has_candle
         )
 
     selected_addons = []
-    if has_candle:
-        selected_addons.append("candle_number" if candle_mode == "number" else "candle_single")
+    # Older designs stored one candle mode instead of independent switches.
+    if single_candle is None and number_candle is None:
+        single_candle = has_candle and candle_mode != "number"
+        number_candle = has_candle and candle_mode == "number"
+    if single_candle:
+        selected_addons.append("candle_single")
+    if number_candle:
+        selected_addons.append("candle_number")
     if has_chocolate:
         selected_addons.extend(
             f"chocolate_{piece_size}"
@@ -210,7 +217,7 @@ def calculate_custom_cake_price(*, shape="round", tier, size, flavor, has_candle
     if has_sprinkles:
         selected_addons.append("sprinkles")
     for decoration_key in (selected_decorations or []):
-        if decoration_key:
+        if decoration_key and decoration_key not in ("candle_single", "candle_number"):
             selected_addons.append(decoration_key)
 
     configured_addon_prices = dict(
@@ -218,13 +225,20 @@ def calculate_custom_cake_price(*, shape="round", tier, size, flavor, has_candle
         .filter(key__in=selected_addons, active=True)
         .values_list("key", "price")
     )
+
+    def addon_price(key):
+        return configured_addon_prices.get(key, DEFAULT_ADDON_PRICES.get(key, Decimal("0.00")))
+
     addon_total = sum(
-        configured_addon_prices.get(key, DEFAULT_ADDON_PRICES.get(key, Decimal("0.00")))
+        addon_price(key)
         * (max(1, int(cherry_count)) if "cherry" in key else 1)
         for key in selected_addons
     )
 
-    return base_price + addon_total
+    total = base_price + addon_total
+    if include_candle_prices:
+        return total, {key: str(addon_price(key)) for key in ("candle_single", "candle_number") if key in selected_addons}
+    return total
 
 # USER
 class UserProfile(models.Model):

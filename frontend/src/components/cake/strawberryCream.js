@@ -34,22 +34,30 @@ function capRim(surface, center) {
 
 function creamMesh(center, rim, width, fruit) {
     const positions = [], indices = [], colors = [];
-    const rows = 44;
+    const rows = 72;
     for (let row = 0; row <= rows; row++) {
         const t = row / rows;
         rim.forEach((edge, i) => {
             const x = THREE.MathUtils.lerp(center.x, edge.x, t);
             const z = THREE.MathUtils.lerp(center.z, edge.z, t);
             const u = (x - center.x) / width, v = (z - center.z) / width;
-            const folds = Math.sin(42 * u + 3 * Math.sin(22 * v)) * Math.cos(36 * v + 2 * Math.sin(21 * u));
-            const y = center.y + width * (0.004 * folds + 0.001 * Math.sin(65 * (u + v)) - 0.009 * t ** 24);
-            positions.push(x, row === rows ? edge.y - 0.0005 : y, z);
+            // Sweep soft spatula ridges around the cap and gather the cream at each berry.
+            const angle = Math.atan2(v, u);
+            const sweep = 34 * t + 2 * angle + 1.4 * Math.sin(3 * angle + 7 * t);
+            const folds = (Math.sin(sweep) + 0.24 * Math.sin(2 * sweep)) * Math.min(1, t * 5);
+            let rise = 0.009 * folds + 0.002 * Math.sin(18 * u + 26 * v) - 0.014 * t ** 24;
             // Soft contact shading underneath the strawberries.
-            let shade = 1 + 0.09 * folds;
+            let shade = 1 + 0.085 * folds;
             for (const { position, radius } of fruit) {
-                const distance = ((position.x - x) ** 2 + (position.z - z) ** 2) / radius ** 2;
-                shade *= 1 - 0.94 * Math.exp(-distance * 0.72);
+                const dx = x - position.x, dz = z - position.z;
+                const distance = (dx * dx + dz * dz) / radius ** 2;
+                if (distance > 9) continue;
+                const r = Math.sqrt(distance);
+                const curl = Math.cos(6 * Math.atan2(dz, dx) + 3 * r);
+                rise += (0.018 + 0.006 * curl) * Math.exp(-4 * (r - 0.94) ** 2);
+                shade *= 1 - 0.78 * Math.exp(-distance * 0.95);
             }
+            positions.push(x, row === rows ? edge.y - 0.0005 : center.y + width * rise, z);
             colors.push(shade, shade, shade);
             if (row === rows) return;
             const a = row * rim.length + i, b = row * rim.length + (i + 1) % rim.length;
@@ -61,8 +69,9 @@ function creamMesh(center, rim, width, fruit) {
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    const cream = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-        color: "#FFF2DB", vertexColors: true, roughness: 0.8, envMapIntensity: 0.3,
+    const cream = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({
+        color: "#FBF6EC", vertexColors: true, roughness: 0.58, metalness: 0, envMapIntensity: 0.3,
+        sheen: 0.25, sheenColor: "#FBF6EC", sheenRoughness: 0.7, clearcoat: 0.12, clearcoatRoughness: 0.48,
     }));
     cream.name = "strawberry_cream_base";
     cream.castShadow = cream.receiveShadow = true;

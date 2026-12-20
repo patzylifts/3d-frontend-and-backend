@@ -26,6 +26,23 @@ export function createDecorationPlacement(current, store, invalidate) {
     const center = new Vector3();
     const normalMatrix = new Matrix3();
 
+    // Compass reset looks from +Z. Convert the current orbit into cake-local XZ.
+    function cameraFront() {
+        const camera = current().camera;
+        const front = camera && group.worldToLocal(camera.getWorldPosition(new Vector3())).sub(center).setY(0);
+        return front?.lengthSq() > 1e-8 ? front.normalize() : new Vector3(0, 0, 1);
+    }
+
+    function frontDepth(point, front) {
+        const x = point.x - center.x, z = point.z - center.z;
+        const side = Math.abs(x * front.z - z * front.x);
+        return x * front.x + z * front.z - (surface.round ? side * Math.tan(Math.PI / 18) : 0);
+    }
+
+    function bodyAt(item, y) {
+        return item.upright && (item.stand || y < surface.topY - 0.08) ? item.upright : item;
+    }
+
     function cast(origin, direction, topOnly = false) {
         group.updateWorldMatrix(true, false);
         raycaster.set(group.localToWorld(origin.clone()), direction.clone().transformDirection(group.matrixWorld));
@@ -228,7 +245,8 @@ export function createDecorationPlacement(current, store, invalidate) {
 
     function topHit(requested, item, angle, searching) {
         const scale = item.sizeScale;
-        const margin = item.margin * scale;
+        const body = bodyAt(item, surface.topY);
+        const margin = body.margin * scale;
         const point = requested.clone().setY(surface.topY + 1);
         const down = new Vector3(0, -1, 0);
         if (!insideTop(point, margin)) {
@@ -244,13 +262,13 @@ export function createDecorationPlacement(current, store, invalidate) {
         if (searching && blocked(item, point.clone().setY(surface.topY), angle, scale)) return null;
         // The heart's cleft is inside its convex hull. Check the actual cap too.
         for (let i = 0; i < 14; i++) {
-            const hit = contactHit(item, point, angle, surface, scale);
+            const hit = contactHit(body, point, angle, surface, scale);
             if (hit && (current().customization.form !== 3 || !margin ||
                 [0, 1, 2, 3, 4, 5, 6, 7].every((step) => {
                     const angle = step * Math.PI / 4;
                     const edge = point.clone().add(new Vector3(Math.cos(angle) * margin, 0, Math.sin(angle) * margin));
                     return cast(edge, down, true);
-                }))) return { ...hit, scale };
+                }))) return { ...hit, scale, upright: body !== item };
             point.lerp(center, 0.2).setY(surface.topY + 1);
         }
         return null;
@@ -262,6 +280,10 @@ export function createDecorationPlacement(current, store, invalidate) {
     }
 
     function surfaceHit(item, point, angle, searching = false, targetTier) {
+        if (item.front) {
+            const depth = frontDepth(point, item.front);
+            if (depth < 0) point = point.clone().addScaledVector(item.front, -depth);
+        }
         const tiers = surface.ledges?.tiers;
         if (item.topOnly || !tiers || (!targetTier && insideTop(point, 0))) return topHit(point, item, angle, searching);
 
@@ -278,7 +300,7 @@ export function createDecorationPlacement(current, store, invalidate) {
             for (const { x, z, wall } of getCherryLedgePlanes(tier)) {
                 const speed = x * direction.x + z * direction.z;
                 if (speed <= 0) continue;
-                const radius = item.round ? item.margin * scale : scale * (
+                const radius = body.round ? body.margin * scale : scale * (
                     Math.abs(x * cos - z * sin) * body.halfX + Math.abs(x * sin + z * cos) * body.halfZ);
                 const edge = wall - x * center.x - z * center.z - side * (radius + gap);
                 limit = Math.min(limit, edge / speed);
@@ -311,15 +333,25 @@ export function createDecorationPlacement(current, store, invalidate) {
     function overlaps(item, point, angle, other, scale = 1) {
         if (other === item || !other.hit) return false;
         const { point: p, scale: s = 1 } = other.hit;
-        const first = item.upright && point.y < surface.topY - 0.08 ? item.upright : item;
+        const first = bodyAt(item, point.y);
         const second = other.hit.upright ? other.upright : other;
         if (point.y > p.y + second.height * s + gap || p.y > point.y + first.height * scale + gap) return false;
-        if (item.round && other.round)
+        if (first.round && second.round)
             return Math.hypot(point.x - p.x, point.z - p.z) < first.margin * scale + second.margin * s + signGap;
+        // A flat cookie is a disc. Measure to the nearest edge of the rotated box.
+        if ((first.round && item.asset === "oreo") || (second.round && other.asset === "oreo")) {
+            const [radius, box, yaw, k] = first.round
+                ? [first.margin * scale, second, other.angle, s] : [second.margin * s, first, angle, scale];
+            const dx = point.x - p.x, dz = point.z - p.z;
+            const x = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw));
+            const z = Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw));
+            return Math.hypot(Math.max(0, x - box.halfX * k), Math.max(0, z - box.halfZ * k)) < radius + signGap;
+        }
         return signCollision(first, point, angle, second, p, other.angle, scale, s);
     }
 
     function blocked(item, point, angle, scale = 1) {
+        if (item.front && frontDepth(point, item.front) < -1e-8) return true;
         if (surface.fruit && Math.abs(point.y - surface.topY) < 0.08) {
             const radius = item.stake ? Math.hypot(item.stake.halfX, item.stake.halfZ) : item.margin * scale;
             if (surface.fruit.some(f => Math.hypot(point.x - f.position.x, point.z - f.position.z) < f.radius + radius)) return true;
@@ -389,6 +421,7 @@ export function createDecorationPlacement(current, store, invalidate) {
                     .addScaledVector(b, Math.sin(theta) * distance);
                 if ((item.topOnly || !surface.ledges.tiers) && !insideTop(target, item.margin * item.sizeScale)) continue;
                 // Search along this ledge when full-size neighbors block the drop point.
+                if (item.front && !hit.tier && !insideTop(target, 0)) continue;
                 const next = surfaceHit(item, target, angle, true, item.fitLedge && !spawning && hit.tier);
                 if (item.fitLedge && !spawning && next?.tier !== hit.tier) continue;
                 if (trySeat(item, next, angle)) return true;
@@ -461,6 +494,14 @@ export function createDecorationPlacement(current, store, invalidate) {
         const { controlsRef, readOnlyToppings } = current();
         if (readOnlyToppings || drag || !item?.hit) return false;
         const controls = controlsRef?.current;
+        if (item.front) {
+            item.front = cameraFront();
+            // After an orbit the old position may no longer be a valid fallback.
+            if (frontDepth(item.hit.point, item.front) < -1e-8) {
+                const hit = surfaceHit(item, item.hit.point, item.angle);
+                if (!place(item, hit, item.angle, true)) return false;
+            }
+        }
         // Keep the cached footprints fixed throughout the gesture, including any in-progress resize.
         const neighbors = [...entries.values()].filter(other => other !== item && other.hit);
         if (item.settle) {
@@ -563,15 +604,21 @@ export function createDecorationPlacement(current, store, invalidate) {
             const rose = asset === "flower1" || asset === "flower2";
             const shapeTopper = asset === "heart_topper" || asset === "star_topper";
             const resizable = rose || shapeTopper || asset === "butterfly" || asset === "ball1";
-            const round = cherry || asset === "ball1";
+            const round = cherry || asset === "ball1" || asset === "oreo";
             const item = { id, root, topOnly, layout, cherry, round, rose, shapeTopper, sphere: new Sphere(),
+                stand: !!upright && saved?.orientation === "upright",
                 ...dimensions(bounds, contacts, round), fitLedge: shapeTopper || fitToLedge.has(asset),
                 upright: upright && { ...upright, ...dimensions(upright.bounds, upright.contacts) },
                 asset, resizable, sizeScale: resizable ? sizeScale(saved?.size, asset) : 1 };
             item.stake = measureStake(item);
             entries.set(id, item);
             root.visible = false;
-            const angle = saved?.spin || 0;
+            if (id === "numberCandle") {
+                item.front = cameraFront();
+                if (!preferred) point.copy(center).addScaledVector(item.front, 0.22 * Math.min(
+                    surface.maxX - surface.minX, surface.maxZ - surface.minZ));
+            }
+            const angle = saved?.spin ?? (item.front ? Math.atan2(item.front.x, item.front.z) : 0);
             let hit;
             if (rose && saved?.contact && Math.abs(saved.surfaceNormal?.[1]) <= 0.25) {
                 // At a cylinder seam the saved triangle normal can miss the shared edge.
@@ -603,7 +650,22 @@ export function createDecorationPlacement(current, store, invalidate) {
                     invalidate();
                     continue;
                 }
-                if (drag || !item.resizable || !item.hit) continue;
+                if (drag || !item.hit) continue;
+                if (item.upright) {
+                    const stand = customization.decorationTransforms[item.id]?.orientation === "upright";
+                    if (item.stand === stand) continue;
+                    item.stand = stand;
+                    if (item.hit.tier) continue;
+                    const hit = topHit(item.hit.point, item, item.angle, false);
+                    if (place(item, hit, item.angle)) save(item);
+                    else {
+                        item.stand = !stand;
+                        customization.setDecorationTransform(item.id, { orientation: item.stand ? "upright" : "flat" });
+                        onResizeBlocked?.();
+                    }
+                    continue;
+                }
+                if (!item.resizable) continue;
                 const target = sizeScale(customization.decorationTransforms[item.id]?.size, item.asset);
                 if (item.sizeScale === target) continue;
                 const previous = item.sizeScale;
