@@ -5,6 +5,9 @@ from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
 from store.models import Order
+from store.models import OrderItem
+from chat.models import Quotation, QuotationLine, Message
+from orders.serializers import OrderSerializer
 
 
 class AdminPaidOrderCancellationTests(APITestCase):
@@ -35,6 +38,60 @@ class AdminPaidOrderCancellationTests(APITestCase):
                 order.refresh_from_db()
                 self.assertEqual(order.status, "processing")
                 self.assertEqual(order.payment_status, payment_status)
+
+
+class StructuredQuotationTests(APITestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(username="quote-admin", email="quote-admin@example.com", password="test-password")
+        self.customer = User.objects.create_user(username="quote-customer", password="test-password")
+        self.order = Order.objects.create(user=self.customer, is_uploaded_cake=True, total_amount=Decimal("0.00"), status="pending_review")
+        self.order_item = OrderItem.objects.create(order=self.order, quantity=1, price=Decimal("0.00"), customization={"uploaded_cake": True})
+        self.endpoint = f"/api/orders/admin/orders/{self.order.pk}/quotation/"
+        self.client.force_authenticate(self.admin)
+
+    def test_draft_is_admin_only_and_publish_preserves_itemized_lines_without_quote_chat(self):
+        draft_response = self.client.post(self.endpoint, {
+            "action": "save_draft",
+            "lines": [{"description": "Cake base", "reason": "Size and layers", "quantity": "1", "unit_price": "1200.00"}],
+        }, format="json")
+        self.assertEqual(draft_response.status_code, 200, draft_response.data)
+        draft = Quotation.objects.get(order=self.order)
+        self.assertEqual(draft.status, "draft")
+        customer_view = OrderSerializer(self.order, context={"request": type("Request", (), {"user": self.customer})()}).data
+        self.assertEqual(customer_view["quotations"], [])
+
+        published_response = self.client.post(self.endpoint, {
+            "action": "publish", "quotation_id": draft.pk,
+            "lines": [
+                {"description": "Cake base", "reason": "Size and layers", "quantity": "1", "unit_price": "1200.00"},
+                {"description": "Decoration", "reason": "Handmade finishing", "quantity": "2", "unit_price": "150.00"},
+            ],
+        }, format="json")
+        self.assertEqual(published_response.status_code, 200, published_response.data)
+        draft.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(draft.status, "pending")
+        self.assertEqual(draft.amount, Decimal("1500.00"))
+        self.assertEqual(self.order.quoted_price, Decimal("1500.00"))
+        self.assertEqual(Message.objects.filter(conversation__order=self.order, content__icontains="Cake base").count(), 0)
+        customer_view = OrderSerializer(self.order, context={"request": type("Request", (), {"user": self.customer})()}).data
+        self.assertEqual(len(customer_view["quotations"]), 1)
+        self.assertEqual(len(customer_view["quotations"][0]["lines"]), 2)
+
+    def test_customer_acceptance_uses_published_total_and_existing_downpayment_flow(self):
+        quote = Quotation.objects.create(order=self.order, created_by=self.admin, amount=Decimal("975.00"), status="pending")
+        QuotationLine.objects.create(quotation=quote, description="Cake and finish", quantity=1, unit_price=Decimal("975.00"))
+        self.order.status = "awaiting_customer_response"
+        self.order.quoted_price = quote.amount
+        self.order.save(update_fields=["status", "quoted_price"])
+        self.client.force_authenticate(self.customer)
+        response = self.client.post(f"/api/orders/{self.order.pk}/accept-quotation/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "awaiting_downpayment")
+        self.assertEqual(self.order.total_amount, Decimal("975.00"))
+        self.order_item.refresh_from_db()
+        self.assertEqual(self.order_item.price, Decimal("975.00"))
 
 
 class AdminDashboardStatusFilterTests(APITestCase):

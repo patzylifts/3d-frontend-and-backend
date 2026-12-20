@@ -37,7 +37,11 @@ export function createCakeCustomization(state, { tier, labels, previewImage }) {
         topping_layout: {
             ...state.toppingLayout,
             _preview: { version: 1, image: previewImage },
-            _design: { version: 1, texture: state.cakeTexture.selectedTexture },
+            _design: {
+                version: 1,
+                style: state.designStyle,
+                texture: state.cakeTexture.selectedTexture,
+            },
             _decorations: {
                 version: 1,
                 selected: state.selectedDecorations,

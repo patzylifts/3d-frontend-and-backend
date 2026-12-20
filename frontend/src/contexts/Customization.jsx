@@ -397,8 +397,9 @@ export const CustomizationProvider = (props) => {
         () => icingColors.find(c => c.color === initialState?.icing_color) || icingColors[0]
     );
     const designStyles = form === 3 ? ["simple", "coquette"] : ["simple", "drip", "wafer_paper"];
+    const savedDesignStyle = initialState?.topping_layout?._design?.style || initialState?.design_style;
     const [designStyle, setDesignStyleState] = useState(() =>
-        designStyles.includes(initialState?.design_style) ? initialState.design_style : "simple"
+        designStyles.includes(savedDesignStyle) ? savedDesignStyle : "simple"
     );
     const setDesignStyle = (style) => {
         if (!designStyles.includes(style)) return;

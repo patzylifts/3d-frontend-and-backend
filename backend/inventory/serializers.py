@@ -153,6 +153,7 @@ class InventoryTransactionSerializer(serializers.ModelSerializer):
         source="inventory_item.name", read_only=True
     )
     actor_name = serializers.SerializerMethodField()
+    unit = serializers.CharField(source="inventory_item.unit", read_only=True)
 
     class Meta:
         model = InventoryTransaction
@@ -160,6 +161,7 @@ class InventoryTransactionSerializer(serializers.ModelSerializer):
             "id",
             "inventory_item",
             "inventory_item_name",
+            "unit",
             "transaction_type",
             "quantity_change",
             "reason",

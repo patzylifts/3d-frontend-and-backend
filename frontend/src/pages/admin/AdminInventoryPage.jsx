@@ -4,6 +4,7 @@ import { useCustomerDialog } from "../../context/CustomerDialogContext";
 import InventoryAdjustmentForm from "../../components/admin/InventoryAdjustmentForm";
 import InventoryItemForm from "../../components/admin/InventoryItemForm";
 import InventoryTransactionHistory from "../../components/admin/InventoryTransactionHistory";
+import AdminBuilderRecipes from "../../components/admin/AdminBuilderRecipes";
 import {
     adjustInventoryItem,
     createInventoryItem,
@@ -46,6 +47,7 @@ export default function AdminInventoryPage() {
     const [busyItemId, setBusyItemId] = useState(null);
     const [refreshHistory, setRefreshHistory] = useState(0);
     const [error, setError] = useState("");
+    const [activeSection, setActiveSection] = useState("items");
 
     const visibleItems = useMemo(
         () => items.filter((item) => item.category === activeCategory),
@@ -77,7 +79,16 @@ export default function AdminInventoryPage() {
     }, [error, showAlert]);
 
     useEffect(() => {
-        if (!selectedItemId) {
+        if (activeSection === "transactions") {
+            let current = true;
+            setLoadingHistory(true);
+            getInventoryTransactions(baseUrl)
+                .then((rows) => current && setTransactions(rows))
+                .catch((loadError) => current && setError(loadError.message || "Unable to load transaction history."))
+                .finally(() => current && setLoadingHistory(false));
+            return () => { current = false; };
+        }
+        if (activeSection !== "items" || !selectedItemId) {
             setTransactions([]);
             return;
         }
@@ -88,7 +99,7 @@ export default function AdminInventoryPage() {
             .catch((loadError) => current && setError(loadError.message || "Unable to load transaction history."))
             .finally(() => current && setLoadingHistory(false));
         return () => { current = false; };
-    }, [baseUrl, selectedItemId, refreshHistory]);
+    }, [activeSection, baseUrl, selectedItemId, refreshHistory]);
 
     const saveItem = async (values) => {
         if (saving) return;
@@ -335,10 +346,16 @@ export default function AdminInventoryPage() {
                     <div className="rounded-xl border border-[#E6CCA2] bg-white p-4"><p className="text-xs font-bold uppercase text-[#8C6D58]">Inactive</p><p className="mt-1 text-2xl font-black">{items.filter((item) => !item.is_active).length}</p></div>
                 </div>
 
-                {showItemForm && <InventoryItemForm item={editingItem} defaultCategory={activeCategory} saving={saving} onSave={saveItem} onCancel={() => { setShowItemForm(false); setEditingItem(null); }} />}
-                {adjustingItem && <InventoryAdjustmentForm item={adjustingItem} saving={saving} onAdjust={adjustItem} onCancel={() => setAdjustingItem(null)} />}
+                <nav aria-label="Inventory sections" className="flex flex-wrap gap-2 rounded-2xl border border-[#E6CCA2] bg-white p-2">
+                    {[["items", "Inventory items"], ["products", "Product recipes"], ["builder", "3D builder recipes"], ["transactions", "Transaction history"]].map(([key, label]) => <button key={key} type="button" onClick={() => setActiveSection(key)} className={`rounded-xl px-4 py-2 text-sm font-bold ${activeSection === key ? "bg-[#6E473B] text-white" : "text-[#6E473B] hover:bg-[#FFFCF6]"}`}>{label}</button>)}
+                </nav>
 
-                <section className="overflow-hidden rounded-2xl border border-[#E6CCA2] bg-white shadow-sm">
+                {activeSection === "products" && <section className="rounded-2xl border border-[#E6CCA2] bg-white p-5"><h2 className="font-black">Standard product recipes</h2><p className="mt-1 text-sm text-[#8C6D58]">Product ingredient and material requirements are managed in the existing product editor.</p><Link to="/admin/products" className="mt-4 inline-flex rounded-lg bg-[#6E473B] px-4 py-2 text-sm font-bold text-white">Open product management</Link></section>}
+                {activeSection === "builder" && <AdminBuilderRecipes />}
+                {activeSection === "items" && showItemForm && <InventoryItemForm item={editingItem} defaultCategory={activeCategory} saving={saving} onSave={saveItem} onCancel={() => { setShowItemForm(false); setEditingItem(null); }} />}
+                {activeSection === "items" && adjustingItem && <InventoryAdjustmentForm item={adjustingItem} saving={saving} onAdjust={adjustItem} onCancel={() => setAdjustingItem(null)} />}
+
+                {activeSection === "items" && <section className="overflow-hidden rounded-2xl border border-[#E6CCA2] bg-white shadow-sm">
                     <div className="border-b border-[#E6CCA2] p-5">
                         <h2 className="text-lg font-black">Inventory items</h2>
                         <p className="text-sm text-[#8C6D58]">Current quantity is read-only here; use a recorded adjustment to change stock.</p>
@@ -395,9 +412,9 @@ export default function AdminInventoryPage() {
                             </table>
                         </div>
                     )}
-                </section>
+                </section>}
 
-                <InventoryTransactionHistory item={selectedItem} transactions={transactions} loading={loadingHistory} />
+                {(activeSection === "items" || activeSection === "transactions") && <InventoryTransactionHistory item={activeSection === "items" ? selectedItem : null} transactions={transactions} loading={loadingHistory} />}
             </div>
         </main>
     );

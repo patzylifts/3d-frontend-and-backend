@@ -3,6 +3,7 @@ from django.urls import path
 from . import views
 from . import admin_views
 from . import schedule_views
+from . import custom_inventory_views
 from orders.views import cancel_order
 
 urlpatterns = [
@@ -24,6 +25,7 @@ urlpatterns = [
     path('admin/orders/<int:order_id>/', admin_views.admin_order_detail),
     path('admin/orders/<int:order_id>/review/', admin_views.admin_review_order),
     path('admin/orders/<int:order_id>/quotation/', admin_views.admin_send_quotation),
+    path('admin/orders/<int:order_id>/items/<int:order_item_id>/inventory-requirements/', custom_inventory_views.custom_order_inventory_requirements, name='custom_order_inventory_requirements'),
     path('admin/dashboard/', admin_views.admin_dashboard),
     path('admin/schedule/calendar/', schedule_views.admin_schedule_calendar, name='admin_schedule_calendar'),
     path('admin/schedule/day/', schedule_views.admin_schedule_day, name='admin_schedule_day'),

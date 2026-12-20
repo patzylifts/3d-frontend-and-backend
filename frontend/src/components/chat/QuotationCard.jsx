@@ -86,6 +86,19 @@ export default function QuotationCard({
                         {quotation.status === "replaced" &&
                             "Quotation replaced"}
                     </p>
+                    {quotation.lines?.length > 0 && (
+                        <div className="mt-3 max-w-2xl divide-y divide-orange-100 rounded-lg border border-orange-100 bg-white px-3">
+                            {quotation.lines.map((line) => (
+                                <div key={line.id} className="py-2 text-xs">
+                                    <div className="flex justify-between gap-3 font-semibold text-stone-700">
+                                        <span>{line.description} × {line.quantity}</span>
+                                        <span>{formatPrice(line.line_total)}</span>
+                                    </div>
+                                    {line.reason && <p className="mt-1 text-stone-500">{line.reason}</p>}
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
 
                 {!isAdmin && isPending && (

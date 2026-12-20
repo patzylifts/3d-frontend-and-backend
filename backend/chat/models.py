@@ -18,6 +18,7 @@ class Conversation(models.Model):
 class Quotation(models.Model):
 
     STATUS_CHOICES = [
+        ("draft", "Draft"),
         ("pending", "Pending"),
         ("accepted", "Accepted"),
         ("replaced", "Replaced"),
@@ -49,12 +50,48 @@ class Quotation(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
     accepted_at = models.DateTimeField(null=True, blank=True)
+    revision_number = models.PositiveIntegerField(default=1)
+    published_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["created_at"]
 
     def __str__(self):
         return f"Quotation #{self.id} - Order #{self.order.id} - {self.amount}"
+
+
+class QuotationLine(models.Model):
+    quotation = models.ForeignKey(
+        Quotation,
+        related_name="lines",
+        on_delete=models.CASCADE,
+    )
+    description = models.CharField(max_length=200)
+    reason = models.TextField(blank=True, default="")
+    quantity = models.DecimalField(max_digits=12, decimal_places=3, default=1)
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(quantity__gt=0),
+                name="quotation_line_quantity_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(unit_price__gte=0),
+                name="quotation_line_unit_price_nonnegative",
+            ),
+            models.UniqueConstraint(
+                fields=["quotation", "position"],
+                name="unique_quotation_line_position",
+            ),
+        ]
+
+    @property
+    def line_total(self):
+        return self.quantity * self.unit_price
 
 class Message(models.Model):
 

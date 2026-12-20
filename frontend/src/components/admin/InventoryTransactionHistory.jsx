@@ -19,8 +19,8 @@ export default function InventoryTransactionHistory({ item, transactions, loadin
                             {transactions.map((row) => (
                                 <tr key={row.id}>
                                     <td className="whitespace-nowrap p-3">{new Date(row.created_at).toLocaleString()}</td>
-                                    <td className="p-3">{row.transaction_type.replaceAll("_", " ")}</td>
-                                    <td className={`whitespace-nowrap p-3 font-bold ${String(row.quantity_change).startsWith("-") ? "text-red-700" : "text-green-700"}`}>{formatInventoryQuantity(row.quantity_change)} {item?.unit}</td>
+                                    <td className="p-3">{row.inventory_item_name && !item ? <span className="font-semibold">{row.inventory_item_name} · </span> : null}{row.transaction_type.replaceAll("_", " ")}</td>
+                                    <td className={`whitespace-nowrap p-3 font-bold ${String(row.quantity_change).startsWith("-") ? "text-red-700" : "text-green-700"}`}>{formatInventoryQuantity(row.quantity_change)} {row.unit || item?.unit || ""}</td>
                                     <td className="max-w-sm p-3">{row.reason}</td>
                                     <td className="p-3">{row.actor_name || "System"}</td>
                                 </tr>

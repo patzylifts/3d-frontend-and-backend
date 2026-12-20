@@ -23,6 +23,10 @@ from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ValidationError
 from .delivery_schedule import ( get_available_delivery_slots, validate_delivery_schedule )
 from inventory.services import snapshot_order_item_requirements
+from inventory.custom_orders import (
+    create_builder_order_inventory_status,
+    create_reference_order_inventory_status,
+)
 
 class MyTokenObtainPairView(TokenObtainPairView):
     serializer_class = MyTokenObtainPairSerializer
@@ -400,13 +404,15 @@ def create_order(request):
                         product=item.product,
                     )
                 elif item.customization:
-                    OrderItem.objects.create(
+                    order_item = OrderItem.objects.create(
                         order=order,
                         product=None,
                         quantity=item.quantity,
                         price=item.item_price,
                         customization=item.customization
                     )
+                    if not item.customization.get("uploaded_cake"):
+                        create_builder_order_inventory_status(order_item)
 
             cart.items.filter(pk__in=[item.pk for item in items]).delete()
 
@@ -723,7 +729,7 @@ def upload_sample_cake(request):
             for upload in uploaded_requests
         ]
 
-        OrderItem.objects.create(
+        order_item = OrderItem.objects.create(
             order=order,
             quantity=1,
             price=0,
@@ -735,6 +741,7 @@ def upload_sample_cake(request):
                 "price_pending": True,
             },
         )
+        create_reference_order_inventory_status(order_item)
 
         return Response({
             "message": "Cake uploaded successfully.",

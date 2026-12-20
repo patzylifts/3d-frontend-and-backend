@@ -47,3 +47,14 @@ export function getInventoryTransactions(baseUrl, itemId) {
     const query = itemId ? `?inventory_item=${encodeURIComponent(itemId)}` : "";
     return requestInventoryApi(baseUrl, `transactions/${query}`);
 }
+
+export function getBuilderRecipePresets(baseUrl) {
+    return requestInventoryApi(baseUrl, "builder-presets/");
+}
+
+export function updateBuilderRecipePreset(baseUrl, presetId, values) {
+    return requestInventoryApi(baseUrl, `builder-presets/${presetId}/`, {
+        method: "PATCH",
+        body: JSON.stringify(values),
+    });
+}
