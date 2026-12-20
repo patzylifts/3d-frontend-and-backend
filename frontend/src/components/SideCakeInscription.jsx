@@ -25,7 +25,7 @@ export default function SideCakeInscription({ text, font, color, messageLayout, 
     const maxWidth = width * settings.width / 100;
     const key = `${safeText}:${fontPath}:${fontSize}:${maxWidth}`;
     const material = useMemo(() => new THREE.MeshStandardMaterial({
-        color, roughness: 0.65, metalness: 0, side: THREE.DoubleSide,
+        color, roughness: 0.65, metalness: 0, side: THREE.DoubleSide, depthTest: true,
     }), [color]);
     useEffect(() => () => material.dispose(), [material]);
     useEffect(() => {
@@ -40,8 +40,8 @@ export default function SideCakeInscription({ text, font, color, messageLayout, 
         const seated = placeCakeSideMessage(wall, box, next);
         // Only refit oversized text when the local gap changes. Keep the original arc for clearance.
         const height = Math.min(box.max.y - box.min.y, seated.maxHeight);
-        if (height !== fitHeight) {
-            fitCakeSideGeometry(geometry.current, wall, next.face, maxWidth, height);
+        if (height !== fitHeight || (wall.round && seated.lift !== (placement.current.lift ?? 0))) {
+            fitCakeSideGeometry(geometry.current, wall, next.face, maxWidth, height, seated.lift);
             placement.current.fitHeight = height;
         }
         if (height < box.max.y - box.min.y) seated.position.y = wall.minY + height / 2;
@@ -131,7 +131,8 @@ export default function SideCakeInscription({ text, font, color, messageLayout, 
         if (draggingRef) draggingRef.current = true;
         gl.domElement.style.cursor = "grabbing";
     }}>
-        {safeText && wall && <ThreeText font={fontPath} size={fontSize} depth={0.01} lineHeight={0.9}
+        {safeText && wall && <ThreeText font={fontPath} size={fontSize} depth={0.014} lineHeight={0.9}
+            ref={mesh => { if (mesh) mesh.castShadow = true; }}
             material={material} layout={{ width: wrapped?.key === key ? wrapped.width : undefined, align: "center",
                 respectExistingBreaks: true, hyphenate: false }}
             onLoad={(value, info) => {

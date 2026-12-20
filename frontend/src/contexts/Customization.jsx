@@ -75,7 +75,8 @@ export const INSCRIPTION_COLOR_OPTIONS = [
 ];
 
 export const TOPPING_OPTIONS = [
-    { key: "candle", label: "Candle", color: "#FFD700" },
+    { key: "candle", label: "Single Candle", color: "#FFD700" },
+    { key: "numberCandle", label: "Number Candle", color: "#FFD700" },
     { key: "chocolate", label: "Chocolate", color: "#8B4513" },
     { key: "balls", label: "Balls", color: "#D4AF37" },
     { key: "nuts", label: "Nuts", color: "#A0522D" },
@@ -178,6 +179,7 @@ export const BALL_IDS = ["balls", "balls-1", "balls-2", "balls-3", "balls-4"];
 const DEFAULT_TOPPING_LAYOUT = {
     inscription: DEFAULT_CAKE_MESSAGE_LAYOUT,
     candle: { x: 50, y: 50, size: "small", mode: "gold", color: "gold" },
+    numberCandle: { x: 50, y: 50, size: "small", color: "gold" },
     chocolate: DEFAULT_CHOCOLATE_LAYOUT,
     balls: { x: 50, y: 50, size: "small" },
     nuts: { x: 50, y: 50, size: "medium" },
@@ -240,6 +242,9 @@ const hydrateToppingLayout = (initialState) => {
             },
         ])
     );
+    if (!savedLayout.numberCandle && savedLayout.candle?.mode === "number") {
+        layout.numberCandle = { ...layout.candle };
+    }
     for (const id of BALL_IDS.slice(1)) {
         if (!savedLayout[id]) break;
         layout[id] = { ...DEFAULT_TOPPING_LAYOUT.balls, ...savedLayout[id] };
@@ -315,13 +320,23 @@ export const CustomizationProvider = (props) => {
     const [selectedSize, setSelectedSize] = useState(
         () => initialState?.size || CAKE_SIZES[0].sizes[0]
     );
-    const [candle, setCandle] = useState(!!initialState?.has_candle);
+    const savedCandles = initialState?.topping_layout;
+    const legacyNumber = savedCandles?.candle?.mode === "number";
+    const [singleCandle, setSingleCandle] = useState(savedCandles?.candle?.enabled ?? (!!initialState?.has_candle && !legacyNumber));
+    const [numberCandle, setNumberCandle] = useState(savedCandles?.numberCandle?.enabled ?? (!!initialState?.has_candle && legacyNumber));
+    // Keep the existing single-mode interface for older saved designs and consumers.
+    const candle = singleCandle || numberCandle;
     const [candleNumber, setCandleNumberState] = useState(
         () => normalizeCandleNumber(initialState?.candle_number)
     );
-    const [candleMode, setCandleModeState] = useState(
+    const [preferredCandle, setCandleModeState] = useState(
         () => normalizeCandleMode(initialState?.topping_layout?.candle?.mode)
     );
+    const candleMode = numberCandle ? "number" : singleCandle ? "gold" : preferredCandle;
+    const setCandle = enabled => {
+        setSingleCandle(enabled && candleMode === "gold");
+        setNumberCandle(enabled && candleMode === "number");
+    };
     const [candleColor, setCandleColorState] = useState(
         () => normalizeCandleColor(initialState?.topping_layout?.candle?.color)
     );
@@ -420,7 +435,9 @@ export const CustomizationProvider = (props) => {
     const [transformMode, setTransformMode] = useState(null);
     const [decorationTransforms, setDecorationTransforms] = useState(
         () => initialState?.topping_layout?._decorations?.transforms && typeof initialState.topping_layout._decorations.transforms === "object"
-            ? initialState.topping_layout._decorations.transforms
+            ? legacyNumber && !savedCandles.numberCandle
+                ? { ...savedCandles._decorations.transforms, numberCandle: savedCandles._decorations.transforms.candle }
+                : initialState.topping_layout._decorations.transforms
             : {}
     );
     const [decorationMetals, setDecorationMetals] = useState(
@@ -487,7 +504,8 @@ export const CustomizationProvider = (props) => {
     };
     const removeDecoration = (decoration) => {
         if (!decoration) return;
-        if (decoration === "candle") setCandle(false);
+        if (decoration === "candle") setSingleCandle(false);
+        else if (decoration === "numberCandle") setNumberCandle(false);
         else if (decoration === "balls") setBalls(false);
         else if (decoration.startsWith("balls-")) return setBallCount(BALL_IDS.indexOf(decoration), true);
         else if (decoration === "nuts") setNuts(false);
@@ -652,7 +670,7 @@ export const CustomizationProvider = (props) => {
 
         setToppingLayout((prev) => {
             const layout = { ...prev[key], x, y, ...coordinates };
-            if (key === "candle") {
+            if (key === "candle" || key === "numberCandle") {
                 if (position === null) delete layout.position;
                 if (relativePlacement) layout.relativePlacement = { ...relativePlacement };
                 else delete layout.relativePlacement;
@@ -663,7 +681,8 @@ export const CustomizationProvider = (props) => {
 
     const rejectToppingAdditions = (keys) => {
         const rejected = new Set(keys);
-        if (rejected.has("candle")) setCandle(false);
+        if (rejected.has("candle")) setSingleCandle(false);
+        if (rejected.has("numberCandle")) setNumberCandle(false);
         if (rejected.has("chocolate")) setChocolate(false);
         if (rejected.has("balls")) setBalls(false);
         if (rejected.has("nuts")) setNuts(false);
@@ -736,6 +755,10 @@ export const CustomizationProvider = (props) => {
     const setCandleMode = (value) => {
         const mode = normalizeCandleMode(value);
         setCandleModeState(mode);
+        if (candle) {
+            setSingleCandle(mode === "gold");
+            setNumberCandle(mode === "number");
+        }
         setToppingLayout((prev) => {
             const candle = { ...prev.candle, mode };
             if (mode === "gold") delete candle.relativePlacement;
@@ -743,13 +766,13 @@ export const CustomizationProvider = (props) => {
         });
     };
 
-    const setCandleColor = (value) => {
+    const setCandleColor = (value, id = "candle") => {
         const normalizedColor = normalizeCandleColor(value);
-        setCandleColorState(normalizedColor);
+        if (id === "candle") setCandleColorState(normalizedColor);
         setToppingLayout((prev) => ({
             ...prev,
-            candle: {
-                ...prev.candle,
+            [id]: {
+                ...prev[id],
                 color: normalizedColor,
             },
         }));
@@ -917,7 +940,6 @@ export const CustomizationProvider = (props) => {
         setCakeColor(randomCakeColor);
         setIcingColor(icingColors[Math.floor(Math.random() * icingColors.length)]);
         setCandleNumber(Math.floor(Math.random() * 100) + 1);
-        setCandleMode(Math.random() < 0.5 ? "gold" : "number");
         setTierFlavors(Array.from({ length: randomForm === 3 ? 1 : randomTierIdx + 1 },
             () => flavors[Math.floor(Math.random() * flavors.length)]));
         setTierColors((previous) => previous.map((tier) => ({
@@ -936,7 +958,8 @@ export const CustomizationProvider = (props) => {
         setSprinkles(false);
         switch (randomDecoration) {
             case "candle":
-                setCandle(true);
+                if (Math.random() < 0.5) setSingleCandle(true);
+                else setNumberCandle(true);
                 break;
             case "chocolate":
                 setChocolate(true);
@@ -1013,6 +1036,8 @@ export const CustomizationProvider = (props) => {
                 INSCRIPTION_COLOR_OPTIONS,
                 selectedTierFlavors,
                 resetTierFlavorOverrides,
+                singleCandle, setSingleCandle,
+                numberCandle, setNumberCandle,
                 candle,
                 setCandle,
                 candleMode,
@@ -1050,6 +1075,8 @@ export const CustomizationProvider = (props) => {
                 addonPrices,
                 toppingLayout: {
                     ...toppingLayout,
+                    candle: { ...toppingLayout.candle, enabled: singleCandle },
+                    numberCandle: { ...toppingLayout.numberCandle, enabled: numberCandle },
                     _tierColors: {
                         tiers: tierColors.slice(0, selectedTierIndex + 1),
                         customizeCakeColorPerTier,

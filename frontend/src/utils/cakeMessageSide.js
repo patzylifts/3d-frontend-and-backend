@@ -5,6 +5,46 @@ const edge = 0.045;
 const originals = new WeakMap();
 const angles = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
 
+// The cascade and inscription share cake-group coordinates. Measure the actual
+// pleats and instanced spheres once per rebuild, including the bends over ledges.
+function waferEnvelope(paper, wall) {
+    const spans = [];
+    if (!paper) return spans;
+    const { center, round, radius, maxZ } = wall;
+    const project = (x, y, z) => {
+        x -= center.x;
+        z -= center.z;
+        return { u: round ? Math.atan2(x, z) : x, y,
+            depth: round ? Math.hypot(x, z) - radius : z + center.z - maxZ };
+    };
+    function add(left, right, bottom, top, depth) {
+        if (depth > 0 && bottom <= wall.maxY && top >= wall.minY)
+            spans.push({ left, right, bottom, top, depth });
+    }
+    const matrix = new Matrix4();
+    for (const mesh of paper.children) {
+        if (mesh.isInstancedMesh) {
+            for (let i = 0; i < mesh.count; i++) {
+                mesh.getMatrixAt(i, matrix);
+                const m = matrix.elements, r = matrix.getMaxScaleOnAxis();
+                const p = project(m[12], m[13], m[14]);
+                const du = round ? Math.asin(r / (radius + p.depth)) : r;
+                add(p.u - du, p.u + du, p.y - r, p.y + r, p.depth + r);
+            }
+        } else {
+            const { attributes: { position }, index } = mesh.geometry;
+            const points = Array.from({ length: position.count }, (_, i) =>
+                project(position.getX(i), position.getY(i), position.getZ(i)));
+            for (let i = 0; i < index.count; i += 3) {
+                const a = points[index.getX(i)], b = points[index.getX(i + 1)], c = points[index.getX(i + 2)];
+                add(Math.min(a.u, b.u, c.u), Math.max(a.u, b.u, c.u),
+                    Math.min(a.y, b.y, c.y), Math.max(a.y, b.y, c.y), Math.max(a.depth, b.depth, c.depth));
+            }
+        }
+    }
+    return spans.sort((a, b) => b.depth - a.depth);
+}
+
 export function getCakeMessageWalls(caps, parent) {
     const { round } = caps;
     const inverse = parent.matrixWorld.clone().invert();
@@ -39,17 +79,19 @@ export function getCakeMessageWalls(caps, parent) {
             } else icing.push({ face: z > 0 ? "front" : "back", u: z > 0 ? x : -x, y: p.y });
         }
         icing.sort((a, b) => a.y - b.y);
-        return {
+        const level = {
             minX: wall.min.x, maxX: wall.max.x, minZ: wall.min.z, maxZ: wall.max.z,
             minY: minY + edge, maxY: cap.topY - edge, center, round, icing,
             radius: middle.length ? middle.reduce((radius, p) =>
                 Math.max(radius, Math.hypot(p.x - center.x, p.z - center.z)), 0) :
                 Math.max(wall.max.x - wall.min.x, wall.max.z - wall.min.z) / 2,
         };
+        level.wafer = waferEnvelope(parent.getObjectByName("Wafer Paper"), level);
+        return level;
     });
 }
 
-export function fitCakeSideGeometry(geometry, wall, face, maxWidth, maxHeight = wall.maxY - wall.minY) {
+export function fitCakeSideGeometry(geometry, wall, face, maxWidth, maxHeight = wall.maxY - wall.minY, lift = 0) {
     const positions = geometry.attributes.position;
     if (!originals.has(geometry)) originals.set(geometry, positions.array.slice());
     positions.array.set(originals.get(geometry));
@@ -67,7 +109,7 @@ export function fitCakeSideGeometry(geometry, wall, face, maxWidth, maxHeight = 
     geometry.computeBoundingBox();
     const box = geometry.boundingBox.clone();
     if (wall.round) {
-        const radius = wall.radius + SIDE_MESSAGE_OFFSET;
+        const radius = wall.radius + SIDE_MESSAGE_OFFSET + lift;
         for (let i = 0; i < positions.count; i++) {
             const angle = positions.getX(i) / radius;
             const r = radius + positions.getZ(i);
@@ -101,9 +143,22 @@ export function placeCakeSideMessage(wall, box, settings) {
     const ceiling = drip ? drip.y - 0.01 : wall.maxY;
     const y = Math.max(wall.minY - box.min.y, Math.min(ceiling - box.max.y,
         settings.sideY ?? (wall.minY + ceiling) / 2));
-    const position = new Vector3(wall.center.x + Math.sin(angle) * distance + Math.cos(angle) * horizontal,
-        y, wall.center.z + Math.cos(angle) * distance - Math.sin(angle) * horizontal);
-    return { position, angle, horizontal, maxHeight: ceiling - wall.minY };
+    // Lift the entire inscription together so a stroke crossing a fold stays continuous.
+    let lift = 0;
+    if (wall.wafer?.length && (wall.round || settings.face === "front")) {
+        const u = wall.round ? angle - turn * Math.round(angle / turn) : horizontal;
+        const half = wall.round ? halfAngle : halfWidth;
+        for (const span of wall.wafer) {
+            if (span.depth <= lift) break;
+            const dx = Math.max(0, span.left - u - half, u - half - span.right) * (wall.round ? distance : 1);
+            const dy = Math.max(0, span.bottom - y - box.max.y, y + box.min.y - span.top);
+            // Ease down just outside the border so the text does not pop during a drag.
+            lift = Math.max(lift, span.depth * (1 - Math.max(dx, dy) / 0.06));
+        }
+    }
+    const position = new Vector3(wall.center.x + Math.sin(angle) * (distance + lift) + Math.cos(angle) * horizontal,
+        y, wall.center.z + Math.cos(angle) * (distance + lift) - Math.sin(angle) * horizontal);
+    return { position, angle, horizontal, lift, maxHeight: ceiling - wall.minY };
 }
 
 export function projectCakeSideDrag(ray, wall, placement) {

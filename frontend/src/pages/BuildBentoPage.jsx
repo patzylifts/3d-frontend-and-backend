@@ -22,6 +22,7 @@ import {
     Circle,
     Square,
     Flame,
+    Hash,
     Cookie,
     Sparkles,
     Wheat,
@@ -393,7 +394,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         activeDecoration, setActiveDecoration,
         decorationFocusRequest,
         form, setForm,
-        candle, setCandle,
+        singleCandle, setSingleCandle, numberCandle, setNumberCandle,
         chocolate, setChocolate,
         balls, setBalls,
         nuts, setNuts, strawberryCream,
@@ -508,7 +509,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         }
     }
     for (const { key: asset, label, color } of TOPPING_OPTIONS) {
-        if (!customization[asset]) continue;
+        if (!(asset === "candle" ? singleCandle : customization[asset])) continue;
         const group = { asset, label, color, ids: [asset] };
         if (asset === "balls") {
             group.ids = customization.ballIds;
@@ -1098,7 +1099,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                             const groups = [
                                 ["Celebration Toppers", themeDecorations.map(({ id }) => id)],
                                 ["Flowers & Nature", ["flower1", "flower2", "cute_flower", "ginko_leaf", "butterfly"]],
-                                ["Accents & Decorations", ["candle", "giftbox", "ribbon", "mini_liquor", "ball1", "balls", "heart_topper", "star_topper"]],
+                                ["Accents & Decorations", ["candle", "numberCandle", "giftbox", "ribbon", "mini_liquor", "ball1", "balls", "heart_topper", "star_topper"]],
                                 ["Sweets & Toppings", ["chocolate", "hershey_kisses", "oreo", "cherry", "nuts", "sprinkles", "strawberry_cream"]],
                             ];
                             const cards = new Map();
@@ -1151,15 +1152,15 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                     onClick: () => setSelectedDecoration(id),
                                 }));
                             }
-                            for (const { label, Icon, value, set } of [
-                                { label: "Candle", Icon: Flame, value: candle, set: setCandle },
+                            for (const { label, Icon, value, set, key = label.toLowerCase() } of [
+                                { key: "candle", label: "Single Candle", Icon: Flame, value: singleCandle, set: setSingleCandle },
+                                { key: "numberCandle", label: "Number Candle", Icon: Hash, value: numberCandle, set: setNumberCandle },
                                 { label: "Chocolate", Icon: Cookie, value: chocolate, set: setChocolate },
                                 { label: "Balls", Icon: Sparkles, value: balls, set: setBalls },
                                 { label: "Nuts", Icon: Wheat, value: nuts, set: setNuts },
                                 { label: "Cherry", Icon: Cherry, value: cherry, set: setCherry },
                                 { label: "Sprinkles", Icon: Sparkles, value: sprinkles, set: setSprinkles },
                             ]) {
-                                const key = label.toLowerCase();
                                 if (key === "nuts" && strawberryCream) continue;
                                 cards.set(key, renderToggle({
                                     id: key, label, Icon, isOn: value,

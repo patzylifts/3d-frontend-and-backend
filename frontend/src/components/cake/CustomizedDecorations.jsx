@@ -11,7 +11,7 @@ const codes = {
     love_topper: "LT", congrats_topper: "CT", figurine: "F", ginko_leaf: "GL", cute_flower: "WF",
     heart_topper: "HT", star_topper: "ST",
     giftbox: "G", mini_liquor: "L", hershey_kisses: "K", ribbon: "BR", oreo: "O", flower1: "R1-",
-    flower2: "R2-", butterfly: "BF", ball1: "GB", chocolate: "C", cherry: "CH", balls: "B", candle: "CA",
+    flower2: "R2-", butterfly: "BF", ball1: "GB", chocolate: "C", cherry: "CH", balls: "B", candle: "SC", numberCandle: "NC",
 };
 const typeColors = {
     ginko_leaf: "#D4AF37", cute_flower: "#FFFFFF", mini_liquor: "#946239", hershey_kisses: "#693724",
@@ -93,7 +93,7 @@ function PlacementMap({ pieces, onSelectPiece }) {
             </span>
         </div>
         <p className="mt-1 font-normal leading-relaxed text-[#7E574C]">
-            Drag a marker to move a piece. Select it here or on the cake to edit it.
+            Drag a marker to move a piece. Single Candle stays on top. Number Candle can move between tiers.
         </p>
         <DndContext sensors={sensors}
             onDragStart={({ active }) => {
@@ -157,28 +157,23 @@ function Choices({ label, options, selected, change }) {
     </div>;
 }
 
-function CandleControls() {
-    const { candleMode, setCandleMode, candleNumber, setCandleNumber } = useCustomization();
+function NumberCandleControls() {
+    const { candleNumber, setCandleNumber } = useCustomization();
     return <>
-        <span>Candle style</span>
-        <Choices label="Candle style" options={["single", "number"]} selected={candleMode === "number" ? "number" : "single"}
-            change={value => setCandleMode(value === "single" ? "gold" : value)} />
-        {candleMode === "number" && <>
-            <div className="flex flex-wrap items-center justify-between gap-1">
-                <label htmlFor="candle-number">Candle number</label>
-                <div className="flex items-center gap-1">
-                    <button type="button" aria-label="Decrease candle number" disabled={candleNumber <= 1}
-                        className="grid size-8 place-items-center rounded-lg bg-[#FDF6E2] disabled:opacity-40" onClick={() => setCandleNumber(candleNumber - 1)}><Minus size={15} /></button>
-                    <input type="number" id="candle-number" min="1" max="100" className={inputStyle} value={candleNumber}
-                        onChange={e => setCandleNumber(Math.min(100, Math.max(1, Math.trunc(Number(e.target.value)))))} />
-                    <button type="button" aria-label="Increase candle number" disabled={candleNumber >= 100}
-                        className="grid size-8 place-items-center rounded-lg bg-[#FDF6E2] disabled:opacity-40" onClick={() => setCandleNumber(candleNumber + 1)}><Plus size={15} /></button>
-                </div>
+        <div className="flex flex-wrap items-center justify-between gap-1">
+            <label htmlFor="candle-number">Candle number</label>
+            <div className="flex items-center gap-1">
+                <button type="button" aria-label="Decrease candle number" disabled={candleNumber <= 1}
+                    className="grid size-8 place-items-center rounded-lg bg-[#FDF6E2] disabled:opacity-40" onClick={() => setCandleNumber(candleNumber - 1)}><Minus size={15} /></button>
+                <input type="number" id="candle-number" min="1" max="100" className={inputStyle} value={candleNumber}
+                    onChange={e => setCandleNumber(Math.min(100, Math.max(1, Math.trunc(Number(e.target.value)))))} />
+                <button type="button" aria-label="Increase candle number" disabled={candleNumber >= 100}
+                    className="grid size-8 place-items-center rounded-lg bg-[#FDF6E2] disabled:opacity-40" onClick={() => setCandleNumber(candleNumber + 1)}><Plus size={15} /></button>
             </div>
-            <input type="range" aria-label="Candle number slider" min="1" max="100" value={candleNumber}
-                className="w-full accent-[#A84E0E]" onChange={e => setCandleNumber(Number(e.target.value))} />
-            <div className="flex justify-between text-[10px]">{[1, 25, 50, 75, 100].map(n => <span key={n}>{n}</span>)}</div>
-        </>}
+        </div>
+        <input type="range" aria-label="Candle number slider" min="1" max="100" value={candleNumber}
+            className="w-full accent-[#A84E0E]" onChange={e => setCandleNumber(Number(e.target.value))} />
+        <div className="flex justify-between text-[10px]">{[1, 25, 50, 75, 100].map(n => <span key={n}>{n}</span>)}</div>
     </>;
 }
 
@@ -190,18 +185,19 @@ function pieceInfo(state, group, id, index) {
     const giftPalette = asset === "giftbox" || shapeTopper;
     const layout = asset === "chocolate" ? state.chocolateLayouts[index] : state.toppingLayout[id];
     const sizes = rose || shapeTopper || asset === "ball1" || asset === "butterfly" ? ["small", "medium"]
-        : ["candle", "chocolate", "balls"].includes(asset) ? Object.keys(TOPPING_SIZES) : null;
+        : ["candle", "numberCandle", "chocolate", "balls"].includes(asset) ? Object.keys(TOPPING_SIZES) : null;
     const size = sizes?.length === 2 ? transform?.size ?? (rose || shapeTopper ? "small" : "medium") : sizes && layout?.size;
     const palette = rose ? ROSE_COLORS : giftPalette ? GIFT_BOX_COLORS
         : asset === "butterfly" ? BUTTERFLY_COLORS : null;
     const metal = asset === "candle" ? state.candleMetal
+        : asset === "numberCandle" ? layout.color === "gold" ? "gold" : "silver"
         : TOPPER_DECORATION_IDS.has(asset) ? state.decorationMetals[asset] || "gold" : null;
     const color = rose ? roseColor(asset, transform?.color)
         : giftPalette ? giftBoxColor(transform?.color)
         : asset === "butterfly" ? BUTTERFLY_COLORS[state.butterflyColors[id] || "red"]
         : metals[metal] || typeColors[asset] || group.color;
     const colorName = palette ? Object.keys(palette).find(name => palette[name] === color) : metal;
-    const summary = [size, colorName, asset === "candle" && (state.candleMode === "number" ? "#" + state.candleNumber : "Single")]
+    const summary = [size, colorName, asset === "numberCandle" && "#" + state.candleNumber]
         .filter(Boolean).join(" · ") || "Fixed size";
     return { id, asset, index, sizes, size, palette, color, metal, summary, layout,
         code: codes[asset] + (max ? String(index + 1) : ""),
@@ -213,11 +209,11 @@ function PieceControls({ piece }) {
     const { setDecorationTransform, setButterflyColor,
         setCandleColor, setDecorationMetal, setToppingSize, setChocolateRotation } = useCustomization();
     return <div className="grid min-w-0 grid-cols-1 gap-2.5">
-        {asset === "candle" && <CandleControls />}
+        {asset === "numberCandle" && <NumberCandleControls />}
         {metal && <>
-            <span>{asset === "candle" ? "Candle" : "Topper"} color</span>
+            <span>{asset === "candle" || asset === "numberCandle" ? "Candle" : "Topper"} color</span>
             <Choices label={label + " color"} options={["gold", "silver"]} selected={metal}
-                change={value => asset === "candle" ? setCandleColor(value) : setDecorationMetal(id, value)} />
+                change={value => asset === "candle" || asset === "numberCandle" ? setCandleColor(value, id) : setDecorationMetal(id, value)} />
         </>}
         {sizes && <>
             <span>Size</span>

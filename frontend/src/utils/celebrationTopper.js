@@ -80,33 +80,15 @@ export function clampStake(surface, center, stake, target, angle, perimeter = fa
     return delta.multiplyScalar(fraction).add(center).sub(offset);
 }
 
-// Swept separating axes for two upright boxes. With no motion this is the spawn check.
-export function signCollision(a, start, yaw, b, origin, spin, motion, scaleA = 1, scaleB = 1) {
+// Test both pairs of local axes so narrow, rotated pieces can sit side by side.
+export function signCollision(a, start, yaw, b, origin, spin, scaleA = 1, scaleB = 1) {
     const dx = start.x - origin.x, dz = start.z - origin.z;
     const c = Math.abs(Math.cos(yaw - spin)), s = Math.abs(Math.sin(yaw - spin));
-    let entry = 0, exit = 1, normal;
-    for (const first of [true, false]) {
-        const angle = first ? yaw : spin;
+    function separated(box, scale, other, otherScale, angle) {
         const x = Math.cos(angle), z = -Math.sin(angle);
-        const box = first ? a : b, other = first ? b : a;
-        const scale = first ? scaleA : scaleB, otherScale = first ? scaleB : scaleA;
         const rx = box.halfX * scale + (other.halfX * c + other.halfZ * s) * otherScale + signGap;
         const rz = box.halfZ * scale + (other.halfZ * c + other.halfX * s) * otherScale + signGap;
-        if (!axis(x, z, rx) || !axis(-z, x, rz)) return null;
+        return Math.abs(dx * x + dz * z) >= rx || Math.abs(dz * x - dx * z) >= rz;
     }
-    return { entry, normal };
-
-    function axis(x, z, radius) {
-        const distance = dx * x + dz * z;
-        const speed = motion ? motion.x * x + motion.z * z : 0;
-        if (Math.abs(speed) < 1e-9) return Math.abs(distance) < radius;
-        const t1 = (-radius - distance) / speed, t2 = (radius - distance) / speed;
-        const near = Math.min(t1, t2);
-        if (near >= entry) {
-            entry = near;
-            normal = new Vector3(x, 0, z);
-        }
-        exit = Math.min(exit, Math.max(t1, t2));
-        return entry < exit;
-    }
+    return !separated(a, scaleA, b, scaleB, yaw) && !separated(b, scaleB, a, scaleA, spin);
 }

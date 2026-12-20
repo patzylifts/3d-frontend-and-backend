@@ -134,33 +134,96 @@ export function createDecorationPlacement(current, store, invalidate) {
         return false;
     }
 
-    function moveSign(item, target, angle) {
-        const start = item.hit.point;
-        const turn = Math.atan2(Math.sin(angle - item.angle), Math.cos(angle - item.angle));
-        // Bound the arc traveled by the outermost letter between rotation checks.
-        const steps = Math.ceil(Math.abs(turn) * item.margin / signGap);
-        for (let i = 1; i < steps; i++) {
-            const yaw = item.angle + turn * i / steps;
-            if (blocked(item, clampStake(surface, center, item.stake, start, yaw), yaw)) return false;
+    function move(item, target, angle, wall) {
+        const hit = wall || (item.stake
+            ? stakeHit(item, clampStake(surface, center, item.stake, target, angle), angle)
+            : surfaceHit(item, target, angle));
+        if (!hit) return false;
+        preview(item, hit, angle);
+        return true;
+    }
+
+    function preview(item, hit, angle) {
+        const invalid = blocked(item, hit.point, angle, hit.scale);
+        if (!invalid) drag.lastValid = { hit, angle };
+        showOverlap(invalid);
+        applyPose(item, hit, angle);
+        if (typeof requestAnimationFrame === "function") {
+            drag.frame ??= requestAnimationFrame(() => {
+                drag.frame = null;
+                publish(item);
+            });
+        } else publish(item);
+    }
+
+    function showOverlap(invalid) {
+        if (invalid === drag.invalid) return;
+        drag.invalid = invalid;
+        if (!drag.materials) {
+            drag.materials = [];
+            const fade = original => {
+                const copy = original.clone();
+                copy.transparent = true;
+                copy.opacity *= 0.65;
+                copy.depthWrite = false;
+                return copy;
+            };
+            drag.item.root.traverse(mesh => {
+                if (!mesh.isMesh) return;
+                const original = mesh.material;
+                const faded = Array.isArray(original) ? original.map(fade) : fade(original);
+                drag.materials.push({ mesh, original, faded });
+            });
         }
-        const point = start.clone();
-        let hit = stakeHit(item, clampStake(surface, center, item.stake, target, angle), angle);
-        // Stop at first contact and slide the remaining movement along the obstacle.
-        for (let pass = 0; hit && pass < 4; pass++) {
-            const goal = hit.point;
-            const motion = goal.clone().sub(point).setY(0);
-            let first = null;
-            for (const other of entries.values()) {
-                const collision = overlaps(item, point, angle, other, 1, motion);
-                if (collision && (!first || collision.entry < first.entry)) first = collision;
+        for (const { mesh, original, faded } of drag.materials) mesh.material = invalid ? faded : original;
+    }
+
+    function resolveDrop(item) {
+        const { hit, angle } = item;
+        if (!blocked(item, hit.point, angle, hit.scale)) return { hit, angle };
+        const origin = hit.point;
+        const step = Math.max(0.015, item.sphere.radius / 6);
+        function candidate(direction, distance) {
+            const target = origin.clone().addScaledVector(direction, distance);
+            if (blocked(item, target, angle, hit.scale)) return null;
+            let next;
+            if (hit.wall) {
+                const ray = current().customization.form === 1 ? target.clone().sub(center).setY(0).normalize() : hit.normal.clone();
+                next = roseWallHit(item, cast(target.addScaledVector(ray, step * 2), ray.negate()));
+                if (!next || tiers.findIndex(t => next.point.y > t.topY) !== tiers.findIndex(t => origin.y > t.topY)) return null;
+            } else if (item.stake) {
+                next = stakeHit(item, clampStake(surface, center, item.stake, target, angle), angle);
+            } else {
+                next = hit.tier ? surfaceHit(item, target, angle, true, hit.tier) : topHit(target, item, angle, true);
             }
-            if (!first) return trySeat(item, hit, angle);
-            if (!first.normal) return false;
-            point.addScaledVector(motion, Math.max(0, first.entry - 1e-6));
-            goal.addScaledVector(first.normal, -goal.clone().sub(point).dot(first.normal));
-            hit = stakeHit(item, clampStake(surface, center, item.stake, goal, angle), angle);
+            return next && next.tier === hit.tier && !blocked(item, next.point, angle, next.scale) ? next : null;
         }
-        return trySeat(item, stakeHit(item, point, angle), angle);
+
+        // Find the nearest open ring, then close the gap along its best spoke.
+        let best, spoke, limit;
+        for (let ring = 1; ring <= 16 && !best; ring++) {
+            for (let i = 0; i < 24; i++) {
+                const a = angle + i * Math.PI / 12;
+                const direction = new Vector3(Math.cos(a), 0, -Math.sin(a));
+                const next = candidate(direction, step * ring);
+                if (next && (!best || next.point.distanceToSquared(origin) < best.point.distanceToSquared(origin))) {
+                    best = next;
+                    spoke = direction;
+                    limit = step * ring;
+                }
+            }
+        }
+        if (!best) return drag.lastValid;
+        let low = limit - step;
+        for (let i = 0; i < 5; i++) {
+            const mid = (low + limit) / 2;
+            const next = candidate(spoke, mid);
+            if (next) {
+                limit = mid;
+                best = next;
+            } else low = mid;
+        }
+        return { hit: best, angle };
     }
 
     function topHit(requested, item, angle, searching) {
@@ -227,6 +290,7 @@ export function createDecorationPlacement(current, store, invalidate) {
         const tier = tiers[index], upper = tier.upperWall ?? tiers[index - 1];
         const inner = rim(upper, -1), outer = rim(tier, 1);
         const overhang = inner > outer;
+        if (overhang && item.id === "numberCandle" && drag?.item === item) return null;
         if (overhang && !item.cherry && !item.fitLedge) return topHit(point, item, angle, searching);
         // Let the outside edge overhang, keeping the bottom center on the flat part of the ledge.
         const clamped = overhang ? Math.min(inner, rim(tier, 0) - 0.03) : Math.max(inner, Math.min(distance, outer));
@@ -235,35 +299,24 @@ export function createDecorationPlacement(current, store, invalidate) {
         // The stick can be offset from the head's center. Probe its actual foot on narrow ledges.
         const hit = item.shapeTopper ? contactHit(body, origin, angle, tier, scale)
             : overhang ? cast(origin, new Vector3(0, -1, 0))
-            : contactHit(body, origin, angle, tier, scale, item.fitLedge);
+            : contactHit(body, origin, angle, tier, scale, item.fitLedge || item.id === "numberCandle");
         if (!hit || hit.normal.y < 0.65 || Math.abs(hit.point.y - tier.topY) > 0.08) {
+            if (item.id === "numberCandle" && drag?.item === item) return null;
             return topHit(point, item, angle, searching);
         }
         return { ...hit, normal: up, scale, tier, upright: !!item.upright };
     }
 
-    // Test horizontal projections on both boxes' axes. A stem's height
-    // affects vertical clearance, never the spacing between adjacent flowers.
-    function overlaps(item, point, angle, other, scale = 1, motion) {
+    // Box3 dimensions stay local to the pivot. Only yaw and the upright ledge pose change.
+    function overlaps(item, point, angle, other, scale = 1) {
         if (other === item || !other.hit) return false;
         const { point: p, scale: s = 1 } = other.hit;
         const first = item.upright && point.y < surface.topY - 0.08 ? item.upright : item;
         const second = other.hit.upright ? other.upright : other;
         if (point.y > p.y + second.height * s + gap || p.y > point.y + first.height * scale + gap) return false;
-        if (item.stake || other.stake?.contacts?.length) {
-            return signCollision(first, point, angle, second, p, other.angle, motion, scale, s);
-        }
-        const dx = point.x - p.x, dz = point.z - p.z;
-        const reach = first.margin * scale + second.margin * s + gap;
-        if (dx * dx + dz * dz >= reach * reach) return false;
-        if (item.cherry || other.cherry || item.topOnly || other.topOnly) return true;
-        const c = Math.abs(Math.cos(angle - other.angle)), t = Math.abs(Math.sin(angle - other.angle));
-        function separated(a, b, yaw, scaleA, scaleB) {
-            const cos = Math.cos(yaw), sin = Math.sin(yaw);
-            return Math.abs(dx * cos - dz * sin) >= a.halfX * scaleA + (b.halfX * c + b.halfZ * t) * scaleB + gap ||
-                Math.abs(dx * sin + dz * cos) >= a.halfZ * scaleA + (b.halfX * t + b.halfZ * c) * scaleB + gap;
-        }
-        return !separated(first, second, angle, scale, s) && !separated(second, first, other.angle, s, scale);
+        if (item.round && other.round)
+            return Math.hypot(point.x - p.x, point.z - p.z) < first.margin * scale + second.margin * s + signGap;
+        return signCollision(first, point, angle, second, p, other.angle, scale, s);
     }
 
     function blocked(item, point, angle, scale = 1) {
@@ -271,16 +324,21 @@ export function createDecorationPlacement(current, store, invalidate) {
             const radius = item.stake ? Math.hypot(item.stake.halfX, item.stake.halfZ) : item.margin * scale;
             if (surface.fruit.some(f => Math.hypot(point.x - f.position.x, point.z - f.position.z) < f.radius + radius)) return true;
         }
-        for (const other of entries.values()) {
+        for (const other of drag?.item === item ? drag.neighbors : entries.values()) {
             if (overlaps(item, point, angle, other, scale)) return true;
         }
         return false;
     }
 
     function trySeat(item, hit, angle) {
-        if (!hit) return false;
+        if (!hit || blocked(item, hit.point, angle, hit.scale)) return false;
+        applyPose(item, hit, angle);
+        publish(item);
+        return true;
+    }
+
+    function applyPose(item, hit, angle) {
         const { point, normal, scale = 1 } = hit;
-        if (blocked(item, point, angle, scale)) return false;
         const offset = item.cherry ? gap + item.margin * scale * (1 / hit.normalY - 1) : gap;
         const { root } = item;
         if (item.resizable) root.scale.setScalar(scale);
@@ -301,12 +359,15 @@ export function createDecorationPlacement(current, store, invalidate) {
         item.angle = angle;
         item.hit = hit;
         root.visible = true;
+        invalidate();
+    }
+
+    function publish(item) {
+        const { hit } = item;
         if (store && !current().readOnlyToppings) {
-            const tier = hit.wall ? tiers.findLastIndex(level => point.y < level.topY) : tiers.indexOf(hit.tier);
+            const tier = hit.wall ? tiers.findLastIndex(level => hit.point.y < level.topY) : tiers.indexOf(hit.tier);
             store.publish(item.id, { ...coordinates(item, surface.ledges), tier: Math.max(0, tier), wall: !!hit.wall, rings });
         }
-        invalidate();
-        return true;
     }
 
     function place(item, hit, angle, spawning = false) {
@@ -319,7 +380,7 @@ export function createDecorationPlacement(current, store, invalidate) {
         a.normalize();
         const b = new Vector3().crossVectors(up, a);
         const step = Math.max(0.025, item.margin * 0.5 + gap);
-        // Spawn, drag and restore all use the same horizontal surfaces.
+        // Only spawning, restoring and resizing may search for a different free spot.
         for (let ring = 1; ring <= (spawning ? 28 : 9); ring++) {
             const distance = ring * step;
             for (let i = 0; i < 12; i++) {
@@ -356,7 +417,7 @@ export function createDecorationPlacement(current, store, invalidate) {
     }
 
     function placementBoard(id) {
-        return id.startsWith("cherry-") || id === "balls" || id.startsWith("balls-") ? surface.ledges : surface;
+        return id.startsWith("cherry-") || id === "numberCandle" || id === "balls" || id.startsWith("balls-") ? surface.ledges : surface;
     }
 
     function coordinates({ hit: { point }, id }, board = placementBoard(id)) {
@@ -386,23 +447,29 @@ export function createDecorationPlacement(current, store, invalidate) {
             surface.topY, board.minZ + y * (board.maxZ - board.minZ) / 100);
     }
 
-    function pointerHit(event, topOnly) {
+    function pointerHit(event) {
         const { camera, gl } = current();
         const rect = gl.domElement.getBoundingClientRect();
         pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
         raycaster.setFromCamera(pointer, camera);
-        if (!topOnly) return hitSurface(false);
-        plane.setFromNormalAndCoplanarPoint(up, group.localToWorld(center.clone()));
+
         const point = raycaster.ray.intersectPlane(plane, new Vector3());
-        return point && { point: group.worldToLocal(point), normal: up };
+        return point && group.worldToLocal(point);
     }
 
     function begin(item, event) {
         const { controlsRef, readOnlyToppings } = current();
         if (readOnlyToppings || drag || !item?.hit) return false;
         const controls = controlsRef?.current;
-        drag = { item, controls, enabled: controls?.enabled, start: item.hit, angle: item.angle,
-            pointerId: event?.pointerId };
+        // Keep the cached footprints fixed throughout the gesture, including any in-progress resize.
+        const neighbors = [...entries.values()].filter(other => other !== item && other.hit);
+        if (item.settle) {
+            item.settle = null;
+            applyPose(item, item.hit, item.angle);
+        }
+        const start = { hit: item.hit, angle: item.angle };
+        drag = { item, neighbors, controls, enabled: controls?.enabled, start, lastValid: start,
+            invalid: false, angle: item.angle, pointerId: event?.pointerId };
         if (controls) controls.enabled = false;
         isDragging.current = true;
         return true;
@@ -410,12 +477,28 @@ export function createDecorationPlacement(current, store, invalidate) {
 
     function finish(cancelled) {
         if (!drag) return;
-        const { item, controls, enabled, start, angle } = drag;
+        const { item, controls, enabled, start } = drag;
+        const result = cancelled ? start : resolveDrop(item);
+        const from = item.root.position.clone();
+        showOverlap(false);
+        for (const { faded } of drag.materials ?? []) {
+            for (const material of [faded].flat()) material.dispose();
+        }
+        if (drag.frame != null) cancelAnimationFrame(drag.frame);
         drag = null;
         isDragging.current = false;
         if (controls) controls.enabled = enabled;
-        if (cancelled) trySeat(item, start, angle);
-        else save(item);
+        applyPose(item, result.hit, result.angle);
+        if (!cancelled) {
+            save(item);
+            if (from.distanceToSquared(item.root.position) > 1e-8 && typeof requestAnimationFrame === "function"
+                && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                item.settle = { from, to: item.root.position.clone(), elapsed: 0 };
+                item.root.position.copy(from);
+                item.root.updateMatrixWorld(true);
+            }
+        }
+        publish(item);
     }
 
     return {
@@ -456,21 +539,19 @@ export function createDecorationPlacement(current, store, invalidate) {
             if (!drag?.gizmo || drag.item.id !== id) return;
             group.updateWorldMatrix(true, false);
             const local = group.matrixWorld.clone().invert().multiply(worldMatrix);
-            if (drag.start.wall && current().customization.transformMode === "rotate") {
+            if (drag.start.hit.wall && current().customization.transformMode === "rotate") {
                 // Apply the gizmo's world yaw as spin about the rose's wall normal.
-                const { normal } = drag.start;
+                const { normal } = drag.start.hit;
                 const turn = Math.atan2(local.elements[4], local.elements[6]) - Math.atan2(normal.x, normal.z);
                 const spin = drag.angle + Math.atan2(Math.sin(turn), Math.cos(turn));
-                if (!trySeat(drag.item, drag.start, spin)) trySeat(drag.item, drag.start, drag.item.angle);
+                preview(drag.item, drag.start.hit, spin);
                 return;
             }
             const point = new Vector3().setFromMatrixPosition(local);
             const angle = Math.atan2(local.elements[8], local.elements[10]);
             // Ignore scale and vertical/tilt input. The actual cake cap owns Y.
-            const moved = drag.item.stake ? moveSign(drag.item, point, angle)
-                : place(drag.item, surfaceHit(drag.item, point, angle), angle);
-            // TransformControls mutates the attached root before validation.
-            if (!moved) trySeat(drag.item, drag.item.hit, drag.item.angle);
+            // TransformControls has already written its candidate onto the root.
+            if (!move(drag.item, point, angle)) applyPose(drag.item, drag.item.hit, drag.item.angle);
         },
         register(id, root, bounds, topOnly, layout, contacts, upright) {
             const { customization } = current();
@@ -512,7 +593,17 @@ export function createDecorationPlacement(current, store, invalidate) {
         updateSizes(delta) {
             const { customization, onResizeBlocked } = current();
             for (const item of entries.values()) {
-                if (!item.resizable || !item.hit || drag?.item === item) continue;
+                if (item.settle) {
+                    const tween = item.settle;
+                    tween.elapsed += delta;
+                    const t = Math.min(1, tween.elapsed / 0.14);
+                    item.root.position.lerpVectors(tween.from, tween.to, 1 - (1 - t) ** 3);
+                    item.root.updateMatrixWorld(true);
+                    if (t === 1) item.settle = null;
+                    invalidate();
+                    continue;
+                }
+                if (drag || !item.resizable || !item.hit) continue;
                 const target = sizeScale(customization.decorationTransforms[item.id]?.size, item.asset);
                 if (item.sizeScale === target) continue;
                 const previous = item.sizeScale;
@@ -531,21 +622,18 @@ export function createDecorationPlacement(current, store, invalidate) {
             if (event.isPrimary === false || (event.button !== 0 && event.pointerType !== "touch")) return;
             const item = entries.get(id);
             if (!begin(item, event)) return;
-            event.stopPropagation();
-            current().customization.setActiveDecoration(id, { source: "3d" });
-            if (item.topOnly) {
-                const origin = pointerHit(event, true)?.point;
-                drag.offset = origin ? item.hit.point.clone().sub(origin) : new Vector3();
-            }
+            plane.setFromNormalAndCoplanarPoint(up, group.localToWorld(item.hit.point.clone()));
+            const origin = pointerHit(event);
+            drag.offset = origin ? item.hit.point.clone().sub(origin) : new Vector3();
         },
         pointerMove(event) {
             if (!drag || drag.gizmo || drag.pointerId !== event.pointerId) return;
             const { item, angle, offset } = drag;
-            const hit = pointerHit(event, item.topOnly);
-            if (!hit) return;
-            if (offset) hit.point.add(offset);
-            if (item.stake) moveSign(item, hit.point, angle);
-            else place(item, roseWallHit(item, hit) || surfaceHit(item, hit.point, angle), angle);
+            const point = pointerHit(event);
+            if (!point) return;
+            // Only roses can leave the horizontal plane for the cake wall.
+            const wall = item.rose && roseWallHit(item, hitSurface(false));
+            move(item, wall ? wall.point : point.add(offset), angle, wall);
         },
         pointerUp(event) {
             if (drag && !drag.gizmo && drag.pointerId === event.pointerId) finish(false);
@@ -554,8 +642,7 @@ export function createDecorationPlacement(current, store, invalidate) {
             const item = entries.get(id);
             if (!item || (!drag && !begin(item)) || drag.item !== item) return false;
             const point = pointFromBoard(x, y, surface.ledges);
-            if (item.stake) moveSign(item, point, drag.angle);
-            else place(item, surfaceHit(item, point, drag.angle), drag.angle);
+            move(item, point, drag.angle);
             return true;
         },
         end: () => finish(false),

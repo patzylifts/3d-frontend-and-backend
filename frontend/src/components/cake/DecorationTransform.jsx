@@ -29,6 +29,12 @@ function styleHandles({ gizmo, picker, helper }) {
     const center = picker.translate.getObjectByName("XZ");
     center.geometry.dispose();
     center.geometry = new THREE.BoxGeometry(0.29, 0.29, 0.29);
+    // At low camera angles an axis picker can project over the center grab.
+    center.raycast = function (caster, hits) {
+        const first = hits.length;
+        THREE.Mesh.prototype.raycast.call(this, caster, hits);
+        if (hits.length > first) hits[first].distance = 0;
+    };
     add(gizmo.translate, "XZ", new THREE.BoxGeometry(0.15, 0.15, 0.15), "#555FCB");
     for (const [angle, color] of [[0, "#1773ED"], [Math.PI, "#7945D3"]]) {
         const arc = new THREE.TorusGeometry(1, 0.04, 12, 64, Math.PI - 0.38);
@@ -48,6 +54,18 @@ export default function DecorationTransform({ id, root, placement }) {
         const canvas = gl.domElement;
         control.connect(canvas);
         styleHandles(control.gizmo);
+        // Drei attaches the selected root in its layout effect. Sync the pickers before paint.
+        control.updateMatrixWorld();
+        // The stock single-axis planes pivot with the camera and follow the object
+        // between tiers. Translate on one fixed horizontal plane for the entire grab.
+        const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0));
+        const raycast = control.plane.raycast;
+        control.plane.raycast = function (caster, hits) {
+            if (control.mode !== "translate") return raycast.call(this, caster, hits);
+            plane.constant = -(control.dragging ? control.worldPositionStart : control.worldPosition).y;
+            const point = caster.ray.intersectPlane(plane, new THREE.Vector3());
+            if (point) hits.push({ point, object: this, distance: point.distanceTo(caster.ray.origin) });
+        };
         setTransformMode("translate");
         const dragging = ({ value }) => {
             if (value) placement.beginGizmo(id);
@@ -62,13 +80,19 @@ export default function DecorationTransform({ id, root, placement }) {
         const capture = event => {
             if (control.dragging) event.stopPropagation();
         };
+        const guard = event => {
+            if (placement.isDragging.current) event.stopImmediatePropagation();
+        };
         control.addEventListener("dragging-changed", dragging);
+        canvas.addEventListener("pointerdown", guard, true);
         canvas.addEventListener("pointerdown", capture);
         canvas.ownerDocument.addEventListener("pointercancel", cancel);
         window.addEventListener("blur", cancel);
         return () => {
             cancel();
+            control.plane.raycast = raycast;
             control.removeEventListener("dragging-changed", dragging);
+            canvas.removeEventListener("pointerdown", guard, true);
             canvas.removeEventListener("pointerdown", capture);
             canvas.ownerDocument.removeEventListener("pointercancel", cancel);
             window.removeEventListener("blur", cancel);
@@ -82,9 +106,11 @@ export default function DecorationTransform({ id, root, placement }) {
         <TransformControls ref={controls} object={root} domElement={gl.domElement}
             mode={rotate ? "rotate" : "translate"} size={1.2}
             showX={!rotate} showY={rotate} showZ={!rotate}
-            onObjectChange={() => {
-                root.current.updateWorldMatrix(true, false);
-                placement.dragGizmo(id, root.current.matrixWorld);
+            onObjectChange={({ target }) => {
+                if (!root.current || target.object !== root.current) return;
+                target.object.updateWorldMatrix(true, false);
+                placement.dragGizmo(id, target.object.matrixWorld);
+                target.updateMatrixWorld();
             }} />,
         scene
     );

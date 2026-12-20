@@ -89,7 +89,7 @@ function numberCandle(nodes, value) {
     return group;
 }
 
-function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
+function buildModel(asset, gltf, width, size, number, rotation, heartTopper, candleTiers) {
     const object = asset === "candle_number" ? numberCandle(gltf.nodes, number) : gltf.scene.clone(true);
     const node = object.children[0];
     if (asset === "oreo") node.rotation.set(0, 0, 0);
@@ -106,9 +106,28 @@ function buildModel(asset, gltf, width, size, number, rotation, heartTopper) {
     const rose = asset === "flower1" || asset === "flower2";
     const shapeTopper = asset === "heart_topper" || asset === "star_topper";
     const maxSpan = heartTopper ? 0.5 : asset === "butterfly" ? 0.21 : 0.72;
-    const scale = shapeTopper ? width * 0.16 / footprint
+    let scale = shapeTopper ? width * 0.16 / footprint
         : rose ? width * 0.34 / footprint
         : Math.min(asset === "butterfly" ? 0.32 : TOPPING_SIZES[size] || 1, width * maxSpan / footprint);
+    // Fit the outside corners of a tangential row of digits on the narrowest
+    // round ledge. All sizes keep the same proportions on every tier.
+    if (candleTiers) {
+        let largest = TOPPING_SIZES.large;
+        for (const tier of candleTiers.slice(1)) {
+            const inner = (tier.upperWall.maxZ - tier.upperWall.minZ) / 2 + 0.006;
+            const outer = (tier.maxZ - tier.minZ) / 2 - 0.006;
+            const fits = s => Math.hypot(extent.x * s / 2, inner + extent.z * s) <= outer;
+            if (fits(largest)) continue;
+            let low = 0, high = largest;
+            for (let i = 0; i < 10; i++) {
+                const mid = (low + high) / 2;
+                if (fits(mid)) low = mid;
+                else high = mid;
+            }
+            if (low > 0) largest = low;
+        }
+        scale = Math.min(scale, largest * TOPPING_SIZES[size] / TOPPING_SIZES.large);
+    }
     const pivot = bounds.getCenter(new THREE.Vector3()).setY(bounds.min.y);
     // Only the bottom of the stick touches the cake, even when the head overhangs a ledge.
     if (shapeTopper) contacts = contacts.filter(point => point.y === bounds.min.y);
@@ -182,8 +201,9 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
     const width = Math.min(surface.maxX - surface.minX, surface.maxZ - surface.minZ);
     const topOnly = TOPPER_DECORATION_IDS.has(id) || id === "candle";
     const heartTopper = topOnly && surface.meshes.some((mesh) => mesh.userData.cakeBaseShape === "heart");
-    const model = useMemo(() => buildModel(asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper),
-        [asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper]);
+    const candleTiers = asset === "candle_number" && surface.round && surface.ledges?.tiers;
+    const model = useMemo(() => buildModel(asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper, candleTiers),
+        [asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper, candleTiers]);
     const color = rose ? roseColor(asset, decorationTransforms[id]?.color)
         : (asset === "giftbox" || model.shapeTopper) && giftBoxColor(decorationTransforms[id]?.color);
     useLayoutEffect(() => () => model.materials.forEach(material => material.dispose()), [model]);
@@ -200,9 +220,10 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
         const wings = model.object.getObjectByName("butterfly_color");
         wings.material.color.set(BUTTERFLY_COLORS[butterflyColor] || BUTTERFLY_COLORS.red);
     }, [asset, model, butterflyColor]);
-    const material = useMemo(() => topOnly ? new THREE.MeshStandardMaterial({
+    const metallic = topOnly || asset === "candle_number";
+    const material = useMemo(() => metallic ? new THREE.MeshStandardMaterial({
         metalness: 0.9, roughness: 0.3, envMapIntensity: 0.65,
-    }) : null, [topOnly]);
+    }) : null, [metallic]);
     useLayoutEffect(() => { material?.color.set(metalColors[metal] || metalColors.gold); }, [material, metal]);
     useLayoutEffect(() => {
         if (!material) return;
@@ -218,10 +239,9 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
         <group ref={root} name={id} dispose={null}
             onPointerDown={readOnly ? undefined : (event) => {
                 if (event.isPrimary === false || (event.button !== 0 && event.pointerType !== "touch")) return;
-                if (rose || model.shapeTopper || asset === "ball1" || asset === "balls" || placement.entries?.get(id)?.stake) {
-                    return placement.pointerDown(id, event);
-                }
                 event.stopPropagation();
+                if (placement.isDragging?.current) return;
+                placement.pointerDown?.(id, event);
                 setActiveDecoration(id, { source: "3d" });
             }}>
             <primitive object={model.object} />
@@ -271,9 +291,12 @@ export function CakeDecorations({ placement, surface, readOnly }) {
             copies.set(asset, index + 1);
             return { id: index ? `${asset}-${index}` : asset, asset, metal: state.decorationMetals[asset] };
         });
-    if (state.candle) items.push({
-        id: "candle", asset: state.candleMode === "number" ? "candle_number" : "candle_single",
-        number: state.candleNumber, layout: toppingLayout.candle, metal: state.candleMetal,
+    if (state.singleCandle) items.push({
+        id: "candle", asset: "candle_single", layout: toppingLayout.candle, metal: state.candleMetal,
+    });
+    if (state.numberCandle) items.push({
+        id: "numberCandle", asset: "candle_number", number: state.candleNumber,
+        layout: toppingLayout.numberCandle, metal: toppingLayout.numberCandle.color === "white" ? "silver" : toppingLayout.numberCandle.color,
     });
     for (const id of ["chocolate", "cherry"]) {
         if (state[id]) state[`${id}Layouts`].forEach((layout, i, layouts) =>

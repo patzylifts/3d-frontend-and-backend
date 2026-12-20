@@ -205,20 +205,16 @@ for (const round of [true, false]) {
     });
 }
 
-test("a fast topper drag slides along an obstruction without crossing it", () => {
+test("a fast topper drag crosses an obstruction and keeps a clear landing", () => {
     const cake = setup(false, 1);
     cake.add("giftbox", 0.2, 0.5);
     const sign = addSign(cake, "congrats_topper");
     cake.drag(sign, new Vector3(0, 1, -0.6));
     cake.drag(sign, new Vector3(0.25, 1, 0.7));
-    assert.ok(sign.hit.point.z < -0.12 && sign.hit.point.z > -0.2);
-    assert.ok(Math.abs(sign.hit.point.x - 0.25) < 1e-6);
-    cake.drag(sign, new Vector3(0.7, 1, 0.5));
-    cake.drag(sign, new Vector3(0.7, 1, 0.5));
-    assert.ok(sign.hit.point.z > 0.49);
+    assert.ok(sign.hit.point.distanceTo(new Vector3(0.25, 1, 0.7)) < 1e-6);
 });
 
-test("a sign cannot rotate its lettering through a decoration even if the final angle is clear", () => {
+test("a sign can turn through a neighbor and keep its clear final rotation", () => {
     const cake = setup(true, 1);
     cake.customization.decorationTransforms.giftbox = { contact: [0, 1, 0.3] };
     cake.add("giftbox", 0.1, 0.5);
@@ -226,22 +222,55 @@ test("a sign cannot rotate its lettering through a decoration even if the final 
     const sign = addSign(cake, "wedding_topper");
     cake.placement.beginGizmo(sign.id);
     cake.placement.dragGizmo(sign.id, new Matrix4().makeRotationY(Math.PI));
-    assert.equal(sign.angle, 0);
-    cake.placement.dragGizmo(sign.id, new Matrix4().makeRotationY(0.1));
-    assert.ok(Math.abs(sign.angle - 0.1) < 1e-6);
     cake.placement.end();
+    assert.equal(sign.angle, Math.PI);
 });
 
-test("a centered rose leaves room for a new topper and cannot be dragged into it", () => {
+test("a rose dropped on a topper settles beside its lettering without moving the topper", () => {
     const { add, drag, placement } = setup(true, 1);
     const { entry: rose, remove } = add("flower1", 0.48, 0.27);
     const { entry: topper } = add("birthday_topper1", 0.75, 0.75, true);
-    assert.equal(rose.sphere.intersectsSphere(topper.sphere), false);
+    const fixed = topper.hit.point.clone();
     drag(rose, topper.hit.point);
-    assert.equal(rose.sphere.intersectsSphere(topper.sphere), false);
+    assert.deepEqual(topper.hit.point, fixed);
+    const delta = rose.hit.point.clone().sub(fixed);
+    assert.ok(Math.abs(delta.x) >= rose.halfX * rose.sizeScale + topper.halfX ||
+        Math.abs(delta.z) >= rose.halfZ * rose.sizeScale + topper.halfZ);
     remove();
     assert.deepEqual([...placement.entries.keys()], ["birthday_topper1"]);
 });
+
+for (const round of [true, false]) {
+    test(`independent candles and pass-through on ${round ? "round" : "rectangular"} tiers`, () => {
+        const { add, placement, markers, customization, controls } = setup(round, 4);
+        const single = add("candle", 0.12, 0.4, true).entry;
+        const number = add("numberCandle", 0.18, 0.4).entry;
+        const model = new Mesh(new BoxGeometry());
+        const original = model.material;
+        number.root.add(model);
+        const saved = customization.decorationTransforms.numberCandle;
+        placement.beginGizmo(number.id);
+        placement.dragGizmo(number.id, new Matrix4().makeTranslation(0, 4, 0));
+        assert.deepEqual(number.hit.point, single.hit.point);
+        assert.equal(model.material.opacity, 0.65);
+        assert.equal(original.opacity, 1);
+        assert.equal(controls.enabled, false);
+        assert.equal(customization.decorationTransforms.numberCandle, saved);
+        placement.end();
+        assert.equal(model.material, original);
+        assert.ok(number.hit.point.distanceTo(single.hit.point) > 0.15);
+        assert.equal(controls.enabled, true);
+        for (let i = 1; i < 4; i++) {
+            placement.moveMarker(number.id, 50, 50 + 100 * (0.875 + i * 0.25) / 3.5);
+            placement.end();
+            assert.equal(markers.get(number.id).tier, i);
+            assert.ok(Math.abs(number.root.position.y - (4.002 - i)) < 1e-6);
+        }
+        placement.moveMarker(single.id, 50, 100);
+        placement.end();
+        assert.equal(markers.get(single.id).tier, 0);
+    });
+}
 
 test("the gizmo moves and rotates an upright topper in cake coordinates and persists both on release", () => {
     const { add, placement, group, controls, customization } = setup(false, 2);
