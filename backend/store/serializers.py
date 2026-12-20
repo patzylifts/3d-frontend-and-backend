@@ -18,12 +18,14 @@ phone_validator = RegexValidator(
 )
 
 class CustomCakePricingSerializer(serializers.ModelSerializer):
+    price = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
     class Meta:
         model = CustomCakePricing
-        fields = ['id', 'shape', 'tier', 'size', 'flavor', 'price']
+        fields = ['id', 'shape', 'tier', 'size', 'flavor', 'price', 'active']
         read_only_fields = ['id']
 
 class AddonPricingSerializer(serializers.ModelSerializer):
+    price = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
     class Meta:
         model = AddonPricing
         fields = ['id', 'key', 'name', 'blender_name', 'theme_group', 'price', 'active']
@@ -118,6 +120,22 @@ class ProductSerializer(serializers.ModelSerializer):
         return obj.reviews.count()
 
 class CakeCustomizationSerializer(serializers.ModelSerializer):
+    def validate(self, data):
+        layout = data.get("topping_layout", {})
+        if not isinstance(layout, dict):
+            raise serializers.ValidationError("Invalid topping layout.")
+        for key in ("candle", "numberCandle", "inscription"):
+            if not isinstance(layout.get(key, {}), dict):
+                raise serializers.ValidationError("Invalid topping layout.")
+        candles = [layout.get(key, {}) for key in ("candle", "numberCandle")]
+        if any(not isinstance(item.get("enabled", False), bool) for item in candles):
+            raise serializers.ValidationError("Invalid candle selection.")
+        if any("enabled" in item for item in candles):
+            data["has_candle"] = any(item.get("enabled") for item in candles)
+        if data.get("shape") == "rectangle" and "inscription" in layout:
+            layout["inscription"]["face"] = "front"
+        return data
+
     price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
 
     class Meta:

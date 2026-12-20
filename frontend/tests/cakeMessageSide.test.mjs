@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BoxGeometry, CylinderGeometry, Group, Matrix4, Mesh, Ray, Vector3 } from "three";
+import { BoxGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, Ray, SphereGeometry, Vector3 } from "three";
 import { normalizeCakeMessageLayout } from "../src/utils/cakeMessage.js";
 import { readSurface } from "../src/utils/toppingDragController.js";
 import { fitCakeSideGeometry, getCakeMessageWalls, placeCakeSideMessage, projectCakeSideDrag, SIDE_MESSAGE_OFFSET } from "../src/utils/cakeMessageSide.js";
@@ -30,6 +30,40 @@ test("changing text width keeps a rectangular message at its dragged horizontal 
 });
 
 for (const round of [true, false]) {
+    test(`wafer text follows pleats and pearls and returns to bare ${round ? "round" : "rectangle"} frosting`, () => {
+        const parent = new Group(), scene = new Group(), paper = new Group();
+        paper.name = "Wafer Paper";
+        parent.add(scene, paper);
+        const cake = new Mesh(round ? new CylinderGeometry(1, 1, 0.65, 64) : new BoxGeometry(2, 0.65, 2));
+        cake.userData.cakeBaseShape = round ? "round" : "rectangle";
+        cake.position.y = 0.325;
+        scene.add(cake);
+        const pearls = new InstancedMesh(new SphereGeometry(1), undefined, 1);
+        pearls.setMatrixAt(0, new Matrix4().makeScale(0.03, 0.03, 0.03).setPosition(0.2, 0.32, 1.03));
+        paper.add(new Mesh(new BoxGeometry(0.15, 0.12, 0.04).translate(0, 0.32, 1.02)), pearls);
+        const [wall] = getCakeMessageWalls(readSurface(scene, parent, round, 1), parent);
+        assert.ok(wall.depthAt(0, 0.32) > 0.039);
+        assert.ok(wall.depthAt(0.2, 0.32) > 0.055);
+        const geometry = new BoxGeometry(0.6, 0.2, 0.014, 12, 5);
+        const box = fitCakeSideGeometry(geometry, wall, "front", 0.8);
+        for (const horizontal of [0, 0.65, 0]) {
+            const layout = normalizeCakeMessageLayout({ surface: "side", sideX: horizontal, angle: horizontal, sideY: 0.32 });
+            const place = placeCakeSideMessage(wall, box, layout);
+            fitCakeSideGeometry(geometry, wall, "front", 0.8, place.maxHeight, place);
+            const points = geometry.attributes.position;
+            let peak = 0;
+            for (let i = 0; i < points.count; i++) {
+                const { x, z } = new Vector3().fromBufferAttribute(points, i);
+                const depth = round ? Math.hypot(x, z + wall.radius + 0.012) - wall.radius : z + 0.012;
+                assert.ok(depth >= 0.0119);
+                peak = Math.max(peak, depth);
+            }
+            assert.ok(horizontal ? peak < 0.027 : peak > 0.075, String(peak));
+        }
+        geometry.dispose();
+        parent.traverse(mesh => mesh.geometry?.dispose());
+    });
+
     test(`side text fits all ${round ? "round" : "rectangular"} tier walls and respects vertical limits`, () => {
         for (let count = 1; count <= 4; count++) {
             const parent = new Group(), scene = new Group();

@@ -1,12 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { authFetch } from "../../utils/auth";
 import "./CustomCakeModal.css";
-import CakePreview3D from "./CakePreview3D";
 import { X } from "lucide-react";
+
+const CakePreview3D = lazy(() => import("./CakePreview3D"));
 
 export function CustomCakeModal({ isOpen, onClose, customization, orderId, orderItemId, canAddImages = false, onImagesAdded }) {
     const BASEURL = import.meta.env.VITE_DJANGO_BASE_URL;
     const fileInputRef = useRef(null);
+    const previewRef = useRef(null);
+    useEffect(() => {
+        const dialog = previewRef.current;
+        if (!isOpen || !dialog) return;
+        dialog.showModal();
+        return () => dialog.close();
+    }, [isOpen, customization]);
     const [currentIndex, setCurrentIndex] = useState(0);
     const [modalImages, setModalImages] = useState([]);
     const [addingImages, setAddingImages] = useState(false);
@@ -206,10 +214,13 @@ export function CustomCakeModal({ isOpen, onClose, customization, orderId, order
         }
     };
 
+    const Overlay = customization.uploaded_cake ? "div" : "dialog";
     return (
-        <div className="custom-cake-overlay" onClick={closeModal}>
+        <Overlay className="custom-cake-overlay w-full h-full max-w-none max-h-none border-0 backdrop:bg-transparent"
+            ref={customization.uploaded_cake ? undefined : previewRef} aria-label="Custom Cake Preview"
+            onCancel={closeModal} onClick={closeModal}>
             <div className="custom-cake-modal" onClick={(e) => e.stopPropagation()}>
-                <button className="close-btn" onClick={closeModal}><X className="w-5 h-5" /></button>
+                <button type="button" aria-label="Close preview" className="close-btn" onClick={closeModal}><X className="w-5 h-5" /></button>
 
                 <h2>Custom Cake Preview</h2>
 
@@ -302,9 +313,11 @@ export function CustomCakeModal({ isOpen, onClose, customization, orderId, order
                         )}
                     </div>
                 ) : (
-                    <CakePreview3D key={`${orderId ?? "cart"}:${orderItemId ?? customization.id ?? "cake"}`} customization={customization} />
+                    <Suspense fallback={<div role="status" className="grid flex-1 place-items-center rounded-xl bg-[#FCF8EE] text-[#844414] motion-safe:animate-pulse">Loading cake…</div>}>
+                        <CakePreview3D key={`${orderId ?? "cart"}:${orderItemId ?? customization.id ?? "cake"}`} customization={customization} />
+                    </Suspense>
                 )}
             </div>
-        </div>
+        </Overlay>
     );
 }

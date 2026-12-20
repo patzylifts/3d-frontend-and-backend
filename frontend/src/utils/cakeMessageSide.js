@@ -1,49 +1,12 @@
+import { TessellateModifier } from "three/examples/jsm/modifiers/TessellateModifier.js";
+import { waferContour } from "./waferContour.js";
 import { Box3, Matrix4, Plane, Vector3 } from "three";
 
 export const SIDE_MESSAGE_OFFSET = 0.02;
 const edge = 0.045;
+const clearance = wall => wall.depthAt ? 0.012 : SIDE_MESSAGE_OFFSET;
 const originals = new WeakMap();
 const angles = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
-
-// The cascade and inscription share cake-group coordinates. Measure the actual
-// pleats and instanced spheres once per rebuild, including the bends over ledges.
-function waferEnvelope(paper, wall) {
-    const spans = [];
-    if (!paper) return spans;
-    const { center, round, radius, maxZ } = wall;
-    const project = (x, y, z) => {
-        x -= center.x;
-        z -= center.z;
-        return { u: round ? Math.atan2(x, z) : x, y,
-            depth: round ? Math.hypot(x, z) - radius : z + center.z - maxZ };
-    };
-    function add(left, right, bottom, top, depth) {
-        if (depth > 0 && bottom <= wall.maxY && top >= wall.minY)
-            spans.push({ left, right, bottom, top, depth });
-    }
-    const matrix = new Matrix4();
-    for (const mesh of paper.children) {
-        if (mesh.isInstancedMesh) {
-            for (let i = 0; i < mesh.count; i++) {
-                mesh.getMatrixAt(i, matrix);
-                const m = matrix.elements, r = matrix.getMaxScaleOnAxis();
-                const p = project(m[12], m[13], m[14]);
-                const du = round ? Math.asin(r / (radius + p.depth)) : r;
-                add(p.u - du, p.u + du, p.y - r, p.y + r, p.depth + r);
-            }
-        } else {
-            const { attributes: { position }, index } = mesh.geometry;
-            const points = Array.from({ length: position.count }, (_, i) =>
-                project(position.getX(i), position.getY(i), position.getZ(i)));
-            for (let i = 0; i < index.count; i += 3) {
-                const a = points[index.getX(i)], b = points[index.getX(i + 1)], c = points[index.getX(i + 2)];
-                add(Math.min(a.u, b.u, c.u), Math.max(a.u, b.u, c.u),
-                    Math.min(a.y, b.y, c.y), Math.max(a.y, b.y, c.y), Math.max(a.depth, b.depth, c.depth));
-            }
-        }
-    }
-    return spans.sort((a, b) => b.depth - a.depth);
-}
 
 export function getCakeMessageWalls(caps, parent) {
     const { round } = caps;
@@ -86,35 +49,57 @@ export function getCakeMessageWalls(caps, parent) {
                 Math.max(radius, Math.hypot(p.x - center.x, p.z - center.z)), 0) :
                 Math.max(wall.max.x - wall.min.x, wall.max.z - wall.min.z) / 2,
         };
-        level.wafer = waferEnvelope(parent.getObjectByName("Wafer Paper"), level);
+        const paper = parent.getObjectByName("Wafer Paper");
+        if (paper) {
+            // Stay above the part of the waterfall that turns onto the next shelf.
+            if (index) {
+                const lower = tiers[index - 1];
+                const step = (lower.maxZ - lower.minZ - wall.max.z + wall.min.z) / 2;
+                level.minY += Math.max(0, Math.min(height * 0.26, step * 0.85));
+            }
+            let sample;
+            level.depthAt = (u, y) => (sample ??= waferContour(paper, level))(u, y);
+        }
         return level;
     });
 }
 
-export function fitCakeSideGeometry(geometry, wall, face, maxWidth, maxHeight = wall.maxY - wall.minY, lift = 0) {
+export function fitCakeSideGeometry(geometry, wall, face, maxWidth, maxHeight = wall.maxY - wall.minY, placement) {
+    if (wall.depthAt && !geometry.userData.waferSubdivided) {
+        const fine = new TessellateModifier(0.014, 13).modify(geometry);
+        geometry.copy(fine);
+        fine.dispose();
+        geometry.userData.waferSubdivided = true;
+        originals.delete(geometry);
+    }
     const positions = geometry.attributes.position;
-    if (!originals.has(geometry)) originals.set(geometry, positions.array.slice());
-    positions.array.set(originals.get(geometry));
-    geometry.computeBoundingBox();
-    geometry.center();
-    const size = geometry.boundingBox.getSize(new Vector3());
+    if (!originals.has(geometry)) {
+        geometry.computeBoundingBox();
+        originals.set(geometry, { vertices: positions.array.slice(), bounds: geometry.boundingBox.clone() });
+    }
+    // Always deform from the flat glyphs. Reuse their measured bounds while dragging.
+    const { vertices, bounds } = originals.get(geometry);
+    const center = bounds.getCenter(new Vector3());
+    const size = bounds.getSize(new Vector3());
     const span = wall.round ? wall.radius * Math.PI * 1.4 :
         face === "left" || face === "right" ? wall.maxZ - wall.minZ : wall.maxX - wall.minX;
-    const scale = Math.min(1, Math.min(maxWidth, span - edge * 2) / size.x,
-        maxHeight / size.y);
-    geometry.scale(scale, scale, 1);
-    geometry.computeBoundingBox();
-    // The back of the extrusion touches the offset surface.
-    geometry.translate(0, 0, -geometry.boundingBox.min.z);
-    geometry.computeBoundingBox();
-    const box = geometry.boundingBox.clone();
-    if (wall.round) {
-        const radius = wall.radius + SIDE_MESSAGE_OFFSET + lift;
-        for (let i = 0; i < positions.count; i++) {
-            const angle = positions.getX(i) / radius;
-            const r = radius + positions.getZ(i);
-            positions.setXYZ(i, Math.sin(angle) * r, positions.getY(i), Math.cos(angle) * r - radius);
+    const scale = Math.min(1, Math.min(maxWidth, span - edge * 2) / size.x, maxHeight / size.y);
+    const halfWidth = size.x * scale / 2, halfHeight = size.y * scale / 2;
+    const box = new Box3(new Vector3(-halfWidth, -halfHeight, 0), new Vector3(halfWidth, halfHeight, size.z));
+    const radius = wall.radius + clearance(wall);
+    for (let i = 0; i < positions.count; i++) {
+        const x = (vertices[i * 3] - center.x) * scale;
+        const y = (vertices[i * 3 + 1] - center.y) * scale;
+        let z = vertices[i * 3 + 2] - bounds.min.z;
+        const angle = wall.round ? x / radius : 0;
+        if (placement && wall.depthAt) {
+            const world = angle + placement.angle;
+            const u = wall.round ? wall.radius * Math.atan2(Math.sin(world), Math.cos(world)) : x + placement.horizontal;
+            z += wall.depthAt(u, placement.position.y + y);
         }
+        if (wall.round) {
+            positions.setXYZ(i, Math.sin(angle) * (radius + z), y, Math.cos(angle) * (radius + z) - radius);
+        } else positions.setXYZ(i, x, y, z);
     }
     positions.needsUpdate = true;
     geometry.computeVertexNormals();
@@ -130,7 +115,7 @@ export function placeCakeSideMessage(wall, box, settings) {
     const travel = Math.max(0, (span - (box.max.x - box.min.x)) / 2 - edge);
     const horizontal = wall.round ? 0 : Math.max(-travel, Math.min(travel, settings.sideX));
     const distance = (wall.round ? wall.radius : sideFace ? (wall.maxX - wall.minX) / 2 :
-        (wall.maxZ - wall.minZ) / 2) + SIDE_MESSAGE_OFFSET;
+        (wall.maxZ - wall.minZ) / 2) + clearance(wall);
     // The unwrapped Box3 width measures arc length, including across the back seam.
     const halfWidth = (box.max.x - box.min.x) / 2 + 0.01;
     const halfAngle = halfWidth / distance;
@@ -143,22 +128,9 @@ export function placeCakeSideMessage(wall, box, settings) {
     const ceiling = drip ? drip.y - 0.01 : wall.maxY;
     const y = Math.max(wall.minY - box.min.y, Math.min(ceiling - box.max.y,
         settings.sideY ?? (wall.minY + ceiling) / 2));
-    // Lift the entire inscription together so a stroke crossing a fold stays continuous.
-    let lift = 0;
-    if (wall.wafer?.length && (wall.round || settings.face === "front")) {
-        const u = wall.round ? angle - turn * Math.round(angle / turn) : horizontal;
-        const half = wall.round ? halfAngle : halfWidth;
-        for (const span of wall.wafer) {
-            if (span.depth <= lift) break;
-            const dx = Math.max(0, span.left - u - half, u - half - span.right) * (wall.round ? distance : 1);
-            const dy = Math.max(0, span.bottom - y - box.max.y, y + box.min.y - span.top);
-            // Ease down just outside the border so the text does not pop during a drag.
-            lift = Math.max(lift, span.depth * (1 - Math.max(dx, dy) / 0.06));
-        }
-    }
-    const position = new Vector3(wall.center.x + Math.sin(angle) * (distance + lift) + Math.cos(angle) * horizontal,
-        y, wall.center.z + Math.cos(angle) * (distance + lift) - Math.sin(angle) * horizontal);
-    return { position, angle, horizontal, lift, maxHeight: ceiling - wall.minY };
+    const position = new Vector3(wall.center.x + Math.sin(angle) * distance + Math.cos(angle) * horizontal,
+        y, wall.center.z + Math.cos(angle) * distance - Math.sin(angle) * horizontal);
+    return { position, angle, horizontal, maxHeight: ceiling - wall.minY };
 }
 
 export function projectCakeSideDrag(ray, wall, placement) {
@@ -169,5 +141,5 @@ export function projectCakeSideDrag(ray, wall, placement) {
     const hit = ray.intersectPlane(plane, new Vector3());
     if (!hit) return null;
     const distance = hit.x * normal.z - hit.z * normal.x;
-    return { y: hit.y, horizontal: wall.round ? distance / (wall.radius + SIDE_MESSAGE_OFFSET) : distance };
+    return { y: hit.y, horizontal: wall.round ? distance / (wall.radius + clearance(wall)) : distance };
 }

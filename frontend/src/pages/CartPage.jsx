@@ -1,40 +1,8 @@
 import { useCart } from "../context/CartContext";
 import { Link, useNavigate } from "react-router-dom";
-import CakePreview3D from "../components/admin/CakePreview3D";
-import { defaultCakeColor, roseLabels } from "../contexts/Customization";
-import { candleSummary } from "../utils/cakeCustomization";
+import CustomCakeDetails, { CakeThumbnail } from "../components/CustomCakeDetails";
 import CandleCharges from "../components/CandleCharges";
-import {
-    ShoppingBag,
-    Cake,
-    Flame,
-    Cookie,
-    Sparkles,
-    Wheat,
-    Cherry,
-    Flower2,
-    Ruler,
-    MessageSquare,
-    Palette,
-} from "lucide-react";
-
-const INSCRIPTION_COLOR_NAMES = {
-    "#EF4444": "Red",
-    "#FACC15": "Yellow",
-    "#22C55E": "Green",
-    "#3B82F6": "Blue",
-    "#FFFFFF": "White",
-    "#000000": "Black",
-};
-
-const ICING_COLOR_NAMES = {
-    "#3B1F18": "Chocolate",
-    "#FFF7EA": "Vanilla Cream",
-    "#F7A8C8": "Pink",
-    "#B980F0": "Ube",
-    "#AEE8D5": "Mint",
-    "#F3C96B": "Caramel",
-};
+import { ShoppingBag } from "lucide-react";
 
 function CartPage() {
     const { cartItems, total, removeFromCart, updateQuantity } = useCart();
@@ -73,10 +41,10 @@ function CartPage() {
                                     <div className="flex flex-col sm:flex-row gap-5 items-start pb-5 border-b border-stone-100">
 
                                         {/* Image wrapper */}
-                                        <div className="w-24 h-24 sm:w-28 sm:h-28 flex-shrink-0 bg-[#fffbf4] border border-[#f5e9d6] rounded-xl flex items-center justify-center overflow-hidden">
-                                            {item.is_custom_cake ? (
-                                                <CakePreview3D customization={item.customization_detail} />
-                                            ) : (
+                                        {item.is_custom_cake ? (
+                                            <CakeThumbnail design={item.customization_detail} />
+                                        ) : (
+                                            <div className="w-24 h-24 sm:w-28 sm:h-28 flex-shrink-0 bg-[#fffbf4] border border-[#f5e9d6] rounded-xl flex items-center justify-center overflow-hidden">
                                                 <img
                                                     src={
                                                         item.product_image?.startsWith("http")
@@ -86,8 +54,8 @@ function CartPage() {
                                                     alt={item.item_name}
                                                     className="w-full h-full object-cover"
                                                 />
-                                            )}
-                                        </div>
+                                            </div>
+                                        )}
 
                                         {/* Item info */}
                                         <div className="flex-1 min-w-0">
@@ -97,145 +65,7 @@ function CartPage() {
                                                 ₱{Number(item.item_unit_price).toFixed(2)}
                                             </p>
 
-                                            {item.is_custom_cake && (() => {
-                                                const d = item.customization_detail;
-                                                const tierFlavors = Object.entries(d.tier_flavors || {});
-                                                const candles = candleSummary(d);
-                                                const messageText = d.inscription_text || d.message || "";
-                                                const messageColor = d.inscription_color || "#EF4444";
-                                                const messageColorName = INSCRIPTION_COLOR_NAMES[messageColor.toUpperCase()] || "Custom";
-                                                const icingColorName = ICING_COLOR_NAMES[d.icing_color?.toUpperCase()] || "Custom";
-                                                const addons = [
-                                                    ...candles.map(({ label }) => ({ label, Icon: Flame })),
-                                                    d.has_chocolate && { label: "Chocolate", Icon: Cookie },
-                                                    d.has_balls && { label: "Balls", Icon: Sparkles },
-                                                    d.has_nuts && { label: "Nuts", Icon: Wheat },
-                                                    d.has_cherry && { label: "Cherry", Icon: Cherry },
-                                                    d.has_sprinkles && { label: "Sprinkles", Icon: Sparkles },
-                                                    ...roseLabels(d.topping_layout).map(label => ({ label, Icon: Flower2 })),
-                                                ].filter(Boolean);
-
-                                                return (
-                                                    <div className="mt-3 bg-[#fffbf4] border border-[#fdf3e3] rounded-xl p-3 space-y-2 text-xs text-stone-600">
-                                                        {/* Tier & Size */}
-                                                        {(d.tier || d.size) && (
-                                                            <div className="flex justify-between border-b border-dashed border-stone-200/60 pb-1">
-                                                                <span className="font-medium text-stone-400 flex items-center gap-1"><Ruler className="w-3.5 h-3.5" /> Tier & Size</span>
-                                                                <span className="font-semibold text-stone-700">
-                                                                    {d.tier}{d.tier && d.size ? " — " : ""}{d.size}
-                                                                </span>
-                                                            </div>
-                                                        )}
-
-                                                        {/* Shape */}
-                                                        <div className="flex justify-between border-b border-dashed border-stone-200/60 pb-1">
-                                                            <span className="font-medium text-stone-400 flex items-center gap-1"><Cake className="w-3.5 h-3.5" /> Cake Base Shape</span>
-                                                            <span className="font-semibold text-stone-700 capitalize">{d.shape}</span>
-                                                        </div>
-
-                                                        {/* Flavor */}
-                                                        <div className="flex justify-between border-b border-dashed border-stone-200/60 pb-1">
-                                                            <span className="font-medium text-stone-400 flex items-center gap-1"><Cake className="w-3.5 h-3.5" /> Flavor</span>
-                                                            <span className="text-right font-semibold text-[#844414]">{tierFlavors[0]?.[1] ?? d.flavor}</span>
-                                                        </div>
-
-                                                        {tierFlavors.length > 0 && (
-                                                            <div className="flex flex-col gap-1 pt-1">
-                                                                <span className="font-medium text-stone-400">Tier Flavor Layout</span>
-                                                                <div className="flex flex-wrap gap-1.5 mt-0.5">
-                                                                    {tierFlavors.map(([tierName, tierFlavor]) => (
-                                                                        <span key={tierName} className="bg-amber-100 text-amber-900 px-2 py-0.5 rounded-md font-medium text-[11px]">
-                                                                            {tierName}: {tierFlavor}
-                                                                        </span>
-                                                                    ))}
-                                                                </div>
-                                                            </div>
-                                                        )}
-
-                                                        {d.icing_color && (
-                                                            <div className="flex justify-between items-center pt-1">
-                                                                <span className="font-medium text-stone-400 flex items-center gap-1"><Palette className="w-3.5 h-3.5" /> Icing Color</span>
-                                                                <span className="flex items-center gap-2 font-semibold text-stone-700">
-                                                                    <span
-                                                                        className="w-4 h-4 rounded-full border border-stone-300 shadow-sm"
-                                                                        style={{ background: d.icing_color }}
-                                                                    />
-                                                                    {icingColorName}
-                                                                </span>
-                                                            </div>
-                                                        )}
-
-                                                        {/* Cake Color */}
-                                                        <div className="flex justify-between items-center pt-1">
-                                                            <span className="font-medium text-stone-400 flex items-center gap-1"><Palette className="w-3.5 h-3.5" /> Cake Color</span>
-                                                            <span className="flex flex-col items-end gap-1">
-                                                                {tierFlavors.length > 0 ? tierFlavors.map(([tierName, tierFlavor], index) => {
-                                                                    const color = tierFlavor === "Ube Chiffon" ? defaultCakeColor[tierFlavor]
-                                                                        : d.topping_layout?._tierColors
-                                                                            ? d.topping_layout._tierColors.tiers?.[index]?.cakeColorOverride ?? defaultCakeColor[tierFlavor] ?? d.cake_color
-                                                                            : d.cake_color;
-                                                                    return (
-                                                                        <span key={tierName} className="flex items-center gap-2">
-                                                                            {tierName}
-                                                                            <span
-                                                                                className="w-4 h-4 rounded-full border border-stone-300 shadow-sm"
-                                                                                style={{ background: color }}
-                                                                                title={color}
-                                                                                aria-label={`${tierName} cake color ${color}`}
-                                                                            />
-                                                                        </span>
-                                                                    );
-                                                                }) : <span
-                                                                    className="w-4 h-4 rounded-full border border-stone-300 shadow-sm"
-                                                                    style={{ background: d.cake_color }}
-                                                                />}
-                                                            </span>
-                                                        </div>
-
-                                                        <div className="bg-amber-50 border border-amber-100 rounded-lg p-2 mt-1 text-stone-700">
-                                                            <span className="font-bold text-amber-800 mr-1 inline-flex items-center gap-1"><MessageSquare className="w-3.5 h-3.5" /> Cake Message:</span>
-                                                            <span className={messageText ? "italic" : "italic text-stone-400"}>
-                                                                {messageText ? `"${messageText}"` : "No message"}
-                                                            </span>
-                                                            <span className="block mt-1 text-[11px] text-stone-500">
-                                                                Font: {d.text_font || "Default"}
-                                                            </span>
-                                                            <span className="flex items-center gap-2 mt-1 text-[11px] text-stone-500">
-                                                                Message color:
-                                                                <span
-                                                                    className="w-3.5 h-3.5 rounded-full border border-stone-300 shadow-sm"
-                                                                    style={{ backgroundColor: messageColor }}
-                                                                    aria-label={`Message color ${messageColorName}`}
-                                                                />
-                                                                {messageColorName}
-                                                            </span>
-                                                        </div>
-
-                                                        {candles.map(({ key, label, color }) => (
-                                                            <div key={key} className="flex justify-between items-center pt-1">
-                                                                <span className="font-medium text-stone-400 flex items-center gap-1"><Flame className="w-3.5 h-3.5" /> {label}</span>
-                                                                <span className="font-semibold text-stone-700">{color}</span>
-                                                            </div>
-                                                        ))}
-
-                                                        {/* Add-ons */}
-                                                        <div className="flex flex-col gap-1 pt-2 border-t border-stone-200/60">
-                                                            <span className="font-medium text-stone-400 flex items-center gap-1"><Sparkles className="w-3.5 h-3.5" /> Decorations</span>
-                                                            <div className="flex flex-wrap gap-1.5 mt-0.5">
-                                                                {addons.length > 0
-                                                                    ? addons.map(a => (
-                                                                        <span key={a.label} className="bg-stone-100 text-stone-700 px-2 py-0.5 rounded-md font-medium text-[11px] border border-stone-200 flex items-center gap-1">
-                                                                            <a.Icon className="w-3 h-3" /> {a.label}
-                                                                        </span>
-                                                                    ))
-                                                                    : <span className="text-stone-400 italic">None</span>
-                                                                }
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })()}
-
+                                            {item.is_custom_cake && <CustomCakeDetails design={item.customization_detail} quantity={item.quantity} />}
                                         </div>
 
                                         {/* Quantity Selector */}

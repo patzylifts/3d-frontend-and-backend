@@ -1,11 +1,10 @@
 // src/pages/BuildBentoPage.jsx
 import { useRef, Suspense, useState, useEffect, useLayoutEffect, Component } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { OrbitControls, ContactShadows } from "@react-three/drei";
+import { Canvas } from "@react-three/fiber";
+import { CakeScene, cakeRenderer, RealisticLighting } from "../components/cake/CakeStudio";
+import { OrbitControls } from "@react-three/drei";
 import CustomizedDecorations from "../components/cake/CustomizedDecorations";
 import { useLocation, useNavigate } from "react-router-dom";
-import * as THREE from "three";
 import { BALL_IDS, CAKE_SIZES, CustomizationProvider, DECORATION_OPTIONS, FLAVOR_OPTIONS, INSCRIPTION_COLOR_OPTIONS, TEXT_FONT_OPTIONS, TIER_FLAVOR_LABELS, TOPPING_OPTIONS, useCustomization } from "../contexts/Customization";
 import { PiButterfly } from "react-icons/pi";
 import { useCart } from "../context/CartContext";
@@ -115,55 +114,6 @@ class CanvasErrorBoundary extends Component {
     }
 }
 
-// ────────── RealisticLighting ───────────────
-export function RealisticLighting() {
-    // Keep the reflection map alive when a tier suspends to load a new model.
-    const { scene: studio, gl } = useThree();
-    useLayoutEffect(() => {
-        if (studio.environment) return;
-        const room = new RoomEnvironment();
-        // Keep the large front softbox off the compass axes and opposite the key.
-        room.rotation.y = -1.1;
-        const generator = new THREE.PMREMGenerator(gl);
-        const environment = generator.fromScene(room, 0.12, 0.1, 100, { size: 64 });
-        room.dispose();
-        generator.dispose();
-        const intensity = studio.environmentIntensity;
-        studio.environment = environment.texture;
-        studio.environmentIntensity = 0.4;
-        return () => {
-            studio.environment = null;
-            studio.environmentIntensity = intensity;
-            environment.dispose();
-        };
-    }, [gl, studio]);
-    return (
-        <>
-            <ambientLight intensity={0.27} />
-            <hemisphereLight intensity={0.32} color="#fffaf2" groundColor="#c8956c" />
-            <directionalLight
-                position={[5, 8, 4.25]}
-                intensity={0.9}
-                color="#FFF6EB"
-                castShadow
-                shadow-mapSize-width={2048}
-                shadow-mapSize-height={2048}
-                shadow-bias={-0.00015}
-                shadow-normalBias={0.003}
-                shadow-radius={3}
-                shadow-camera-near={0.5}
-                shadow-camera-far={30}
-                shadow-camera-left={-3}
-                shadow-camera-right={3}
-                shadow-camera-top={3}
-                shadow-camera-bottom={-3}
-            />
-            <directionalLight position={[-3, 2, -6]} intensity={0.35} color="#e8f0ff" />
-            <directionalLight position={[3, 2, -5]} intensity={0.4} color="#fff6eb" />
-        </>
-    );
-}
-
 function ConfiguratorSection({
     title,
     isOpen,
@@ -204,7 +154,7 @@ function ConfiguratorSection({
     );
 }
 
-function LivePriceBar({ breakdown, tierLabel, selectedSize, decorationLabels, pricingLoading, pricingError, onReviewOrder }) {
+function LivePriceBar({ breakdown, decorationLabels, pricingLoading, pricingError, onReviewOrder }) {
     const [showDetails, setShowDetails] = useState(false);
     const [priceHighlighted, setPriceHighlighted] = useState(false);
     const previousTotalRef = useRef(breakdown.total);
@@ -247,7 +197,7 @@ function LivePriceBar({ breakdown, tierLabel, selectedSize, decorationLabels, pr
         };
     }, [showDetails]);
 
-    const formatCurrency = (value) => `₱${Number(value).toFixed(2)}`;
+    const formatCurrency = (value) => value == null ? "—" : `₱${Number(value).toFixed(2)}`;
     const resolveItemLabel = (item) => {
         if (item.label) return item.label;
         return decorationLabels.get(item.key) || item.key.replaceAll("_", " ");
@@ -287,20 +237,13 @@ function LivePriceBar({ breakdown, tierLabel, selectedSize, decorationLabels, pr
                         </div>
                     )}
                     <div className="mt-2.5 flex flex-col gap-2 text-xs text-[#6E473B]">
-                        <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                                <p className="font-semibold">Base cake</p>
-                                <p className="text-[11px] text-[#8E6A5C]">{tierLabel} · {selectedSize}</p>
-                            </div>
-                            <span className="shrink-0 font-semibold tabular-nums">{formatCurrency(breakdown.base)}</span>
-                        </div>
                         <div className="border-t border-[#ECD9B4]/70 pt-2">
                             {breakdown.items.length > 0 ? (
                                 <ul className="flex flex-col gap-1.5">
                                     {breakdown.items.map((item) => (
                                         <li key={item.key} className="flex items-center justify-between gap-3">
-                                            <span className="min-w-0 truncate capitalize">
-                                                {resolveItemLabel(item)}
+                                            <span className="min-w-0">
+                                                {item.section} · {resolveItemLabel(item)}
                                                 {item.quantity > 1 && (
                                                     <span className="ml-1 text-[11px] font-semibold tabular-nums text-[#A05A2C]">
                                                         ×{item.quantity}
@@ -312,11 +255,11 @@ function LivePriceBar({ breakdown, tierLabel, selectedSize, decorationLabels, pr
                                     ))}
                                 </ul>
                             ) : (
-                                <p className="text-[11px] text-[#8E6A5C]">No extra charges.</p>
+                                <p className="text-[11px] text-[#8E6A5C]">Waiting for a price.</p>
                             )}
                         </div>
                         <div className="flex items-center justify-between gap-3 border-t border-[#ECD9B4] pt-2.5 text-sm font-bold">
-                            <span>Total Price</span>
+                            <span>Estimated Total</span>
                             <span className="tabular-nums text-[#C05A11]">{formatCurrency(breakdown.total)}</span>
                         </div>
                     </div>
@@ -327,7 +270,7 @@ function LivePriceBar({ breakdown, tierLabel, selectedSize, decorationLabels, pr
                 <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                         <span className="text-[11px] font-semibold uppercase tracking-wide text-[#A05A2C]">
-                            Total Price
+                            Estimated Total
                         </span>
                         {pricingLoading && (
                             <LoaderCircle className="size-3 animate-spin text-[#A07060]" aria-label="Loading latest prices" />
@@ -531,7 +474,9 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         };
     }
     const priceBreakdown = getPriceBreakdown();
-    const activeTier = CAKE_SIZES[selectedTierIndex] ?? CAKE_SIZES[0];
+    const shapeKey = ["", "round", "rectangle", "heart"][form];
+    const unavailable = key => addonPrices.some(row => row.key === "shape_" + key && !row.active);
+    const sizeDisabled = size => customization.basePrices.some(row => row.shape === shapeKey && row.size === size && !row.active);
     const activeTierLabels = TIER_FLAVOR_LABELS[selectedTierIndex + 1] || TIER_FLAVOR_LABELS[1];
 
     const switchDecorationTab = (nextTab) => {
@@ -562,7 +507,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
     };
 
     const handleAddToCart = async () => {
-        if (isSubmitting) return;
+        if (isSubmitting || pricingLoading || pricingError) return;
         setIsSubmitting(true);
 
         let previewImage;
@@ -583,6 +528,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         const payload = createCakeCustomization(customization, {
             tier: selectedTier,
             labels: activeTierLabels,
+            markers: dragStore.getPositions(),
             previewImage,
         });
 
@@ -625,7 +571,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                             ? "bg-[#C05A11] border-[#C05A11] text-white font-semibold shadow-md shadow-[#C05A11]/20"
                             : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FDF6E2]"
                             }`}
-                        onClick={() => handleShapeChange(1)}
+                        disabled={unavailable("round")} onClick={() => handleShapeChange(1)}
                     >
                         <Circle className="w-4 h-4" /> Round
                     </button>
@@ -635,7 +581,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                             ? "bg-[#C05A11] border-[#C05A11] text-white font-semibold shadow-md shadow-[#C05A11]/20"
                             : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FDF6E2]"
                             }`}
-                        onClick={() => handleShapeChange(2)}
+                        disabled={unavailable("rectangle")} onClick={() => handleShapeChange(2)}
                     >
                         <Square className="w-4 h-4" /> Rectangle
                     </button>
@@ -646,7 +592,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                             : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FDF6E2]"
                             }`}
                         onPointerDown={() => preloadCakeAsset("heart")}
-                        onClick={() => handleShapeChange(3)}
+                        disabled={unavailable("heart")} onClick={() => handleShapeChange(3)}
                     >
                         <Heart className="w-4 h-4" /> Heart
                     </button>
@@ -669,6 +615,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                     {CAKE_SIZES.slice(0, form === 3 ? 1 : CAKE_SIZES.length).map((item, idx) => (
                         <button
                             key={item.tier}
+                            disabled={item.sizes.every(sizeDisabled)}
                             type="button"
                             onPointerDown={() => preloadCakeAsset(cakeBaseId(form, idx, designStyle))}
                             className={`px-4 py-2 text-sm font-medium rounded-xl border transition-all duration-200 cursor-pointer focus:outline-none active:scale-95 ${selectedTierIndex === idx
@@ -676,7 +623,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                 : "bg-white border-[#E6CCA2] text-[#6E473B] hover:bg-[#FDF6E2]"}`}
                             onClick={() => {
                                 setSelectedTierIndex(idx);
-                                setSelectedSize(CAKE_SIZES[idx].sizes[0]);
+                                setSelectedSize(CAKE_SIZES[idx].sizes.find(size => !sizeDisabled(size)) || CAKE_SIZES[idx].sizes[0]);
                             }}
                         >
                             {item.tier}
@@ -692,7 +639,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         onChange={handleSizeChange}
                     >
                         {CAKE_SIZES[selectedTierIndex].sizes.map((s) => (
-                            <option key={s} value={s} className="bg-white text-[#6E473B]">{s}</option>
+                            <option key={s} disabled={sizeDisabled(s)} value={s} className="bg-white text-[#6E473B]">{s}</option>
                         ))}
                     </select>
                     <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[#A05A2C] pointer-events-none text-xs">▼</span>
@@ -958,15 +905,6 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                     <option key={tier} value={tier}>Tier {tier + 1}{tier === 0 ? " (bottom)" : tier === selectedTierIndex ? " (top)" : ""}</option>)}
                             </select>
                         </label>
-                        {form !== 1 && <label className="flex flex-col gap-2 text-xs font-medium text-[#6E473B]">
-                            Wall face
-                            <select aria-label="Wall face" value={inscriptionLayout.face}
-                                onChange={event => setInscriptionLayout({ face: event.target.value, sideX: 0 })}
-                                className="w-full rounded-xl border border-[#E6CCA2] bg-white px-4 py-2.5 text-sm">
-                                {["front", "back", "left", "right"].map(face =>
-                                    <option key={face} value={face}>{face[0].toUpperCase() + face.slice(1)}</option>)}
-                            </select>
-                        </label>}
                     </>}
                     <div className="relative w-full">
                         <select
@@ -1252,8 +1190,8 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                         <div className="text-xs text-red-600 font-semibold bg-red-50 p-2.5 rounded-lg border border-red-200">{pricingError}</div>
                     )}
                     <div className="flex items-center justify-between p-4 rounded-xl bg-[#C05A11]/10 border border-[#C05A11]/20">
-                        <span className="text-sm font-medium text-[#6E473B]">Total Price:</span>
-                        <span className="text-xl font-black text-[#C05A11]">₱{calculatePrice().toFixed(2)}</span>
+                        <span className="text-sm font-medium text-[#6E473B]">Estimated Total:</span>
+                        <span className="text-xl font-black text-[#C05A11]">{calculatePrice() == null ? "—" : "₱" + calculatePrice().toFixed(2)}</span>
                     </div>
                 </div>
 
@@ -1262,7 +1200,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                     type="button"
                     className="w-full py-3.5 bg-[#C05A11] hover:bg-[#A84E0E] text-white font-bold rounded-xl shadow-md shadow-[#C05A11]/20 transition-all active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none cursor-pointer text-base text-center flex items-center justify-center gap-2"
                     onClick={handleAddToCart}
-                    disabled={isSubmitting || !!pricingError || cakeTexture.loading}
+                    disabled={isSubmitting || pricingLoading || !!pricingError || cakeTexture.loading || !!customization.pendingPlacement || loadingDecorations.length > 0}
                 >
                     {isSubmitting ? "Adding..." : <><ShoppingCart className="w-5 h-5" /> Add to Cart</>}
                 </button>
@@ -1281,8 +1219,6 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
             </aside>
             <LivePriceBar
                 breakdown={priceBreakdown}
-                tierLabel={activeTier.tier}
-                selectedSize={selectedSize}
                 decorationLabels={decorationLabels}
                 pricingLoading={pricingLoading}
                 pricingError={pricingError}
@@ -1416,13 +1352,7 @@ function BuildBentoContent() {
                             }}>
                                 <Canvas
                                     dpr={[1, 2]}
-                                    camera={{ fov: 40, position: [0, 4, 5] }}
-                                    shadows={{ type: THREE.PCFShadowMap }}
-                                    gl={{
-                                        toneMapping: THREE.ACESFilmicToneMapping,
-                                        toneMappingExposure: 0.93,
-                                        outputColorSpace: THREE.SRGBColorSpace,
-                                    }}
+                                    {...cakeRenderer}
                                     onPointerMissed={() => setActiveDecoration(null)}
                                     onCreated={({ gl }) => {
                                         gl.domElement.addEventListener(
@@ -1442,29 +1372,18 @@ function BuildBentoContent() {
                                         );
                                     }}
                                 >
-                                    <color attach="background" args={["#FCF8EE"]} />
-
-                                    <fog attach="fog" args={["#FCF8EE", 16, 28]} />
-
                                     <RealisticLighting />
 
                                     <Suspense fallback={<TierLoadingFallback key={cakeAsset} selectedTierIndex={selectedTierIndex} onReady={setIsCakeReady} />}>
-                                        <CakeModel
+                                        <CakeScene
                                             selectedTierIndex={selectedTierIndex}
                                             autoSpin={autoSpin}
                                             cakeGroupRef={cakeGroupRef}
                                             controlsRef={orbitControlsRef}
                                             onReady={setIsCakeReady}
-                                        />
-                                        <CakePreviewCapture captureRef={capturePreviewRef} />
-
-                                        <ContactShadows
-                                            position={[0, -2.3, 0]}
-                                            opacity={0.18}
-                                            scale={6}
-                                            blur={2.5}
-                                            color="#5C4033"
-                                        />
+                                        >
+                                            <CakePreviewCapture captureRef={capturePreviewRef} />
+                                        </CakeScene>
                                     </Suspense>
 
                                     <OrbitControls

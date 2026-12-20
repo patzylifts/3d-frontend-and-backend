@@ -25,7 +25,7 @@ export default function SideCakeInscription({ text, font, color, messageLayout, 
     const maxWidth = width * settings.width / 100;
     const key = `${safeText}:${fontPath}:${fontSize}:${maxWidth}`;
     const material = useMemo(() => new THREE.MeshStandardMaterial({
-        color, roughness: 0.65, metalness: 0, side: THREE.DoubleSide, depthTest: true,
+        color, roughness: 0.65, metalness: 0, side: THREE.DoubleSide, depthTest: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     }), [color]);
     useEffect(() => () => material.dispose(), [material]);
     useEffect(() => {
@@ -40,11 +40,11 @@ export default function SideCakeInscription({ text, font, color, messageLayout, 
         const seated = placeCakeSideMessage(wall, box, next);
         // Only refit oversized text when the local gap changes. Keep the original arc for clearance.
         const height = Math.min(box.max.y - box.min.y, seated.maxHeight);
-        if (height !== fitHeight || (wall.round && seated.lift !== (placement.current.lift ?? 0))) {
-            fitCakeSideGeometry(geometry.current, wall, next.face, maxWidth, height, seated.lift);
+        if (height < box.max.y - box.min.y) seated.position.y = wall.minY + height / 2;
+        if (height !== fitHeight || wall.depthAt) {
+            fitCakeSideGeometry(geometry.current, wall, next.face, maxWidth, height, seated);
             placement.current.fitHeight = height;
         }
-        if (height < box.max.y - box.min.y) seated.position.y = wall.minY + height / 2;
         root.current.position.copy(seated.position);
         root.current.rotation.set(0, seated.angle, 0);
         root.current.updateMatrixWorld(true);

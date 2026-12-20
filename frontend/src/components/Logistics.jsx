@@ -1,6 +1,7 @@
 // src/components/Logistics.jsx
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronRight, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowRight, Check, ListTree, X } from "lucide-react";
 
 function OrderProgressStepper({ status }) {
     const steps = [
@@ -65,7 +66,6 @@ function OrderProgressStepper({ status }) {
 
 export default function Logistics({
     order,
-    embedded = false,
     onViewReceipt,
 }) {
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -404,15 +404,18 @@ export default function Logistics({
         if (!isDrawerOpen) return undefined;
 
         const previousOverflow = document.body.style.overflow;
+        const previousRootOverflow = document.documentElement.style.overflow;
         const handleKeyDown = (event) => {
             if (event.key === "Escape") setIsDrawerOpen(false);
         };
 
         document.body.style.overflow = "hidden";
+        document.documentElement.style.overflow = "hidden";
         window.addEventListener("keydown", handleKeyDown);
 
         return () => {
             document.body.style.overflow = previousOverflow;
+            document.documentElement.style.overflow = previousRootOverflow;
             window.removeEventListener("keydown", handleKeyDown);
         };
     }, [isDrawerOpen]);
@@ -497,26 +500,19 @@ export default function Logistics({
 
     return (
         <>
-            <button
-                type="button"
-                onClick={() => setIsDrawerOpen(true)}
-                aria-haspopup="dialog"
-                className={`group flex w-full items-center justify-between gap-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C05A11] ${embedded
-                    ? "rounded-xl px-4 py-4 hover:bg-[#fff7eb]"
-                    : "rounded-2xl border border-[#f3e1c6] bg-white p-5 shadow-sm hover:border-[#d67b27] hover:bg-[#fffaf2]"
-                    }`}
-            >
-                <span>
-                    <span className="block text-lg font-black text-[#844414]">Order Timeline</span>
-                    <span className="mt-1 block text-xs text-stone-500">Follow the activity and progress of your order.</span>
-                </span>
-                <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-[#C05A11]">
-                    View timeline <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                </span>
-            </button>
+            <section className="rounded-2xl border border-[#EADFCF] bg-white p-4 shadow-xs sm:p-6">
+                <h2 className="flex items-center gap-2 text-lg font-black text-[#542E19]">
+                    <ListTree size={20} className="text-[#A25A25]" aria-hidden />Order Timeline
+                </h2>
+                <p className="mt-2 text-xs text-stone-600">Follow the progress of your order.</p>
+                <button type="button" onClick={() => setIsDrawerOpen(true)} aria-haspopup="dialog"
+                    className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#AB7955] text-xs font-bold text-[#844414] hover:bg-[#FCF8EE]">
+                    View timeline <ArrowRight size={16} aria-hidden />
+                </button>
+            </section>
 
-            <div
-                className={`fixed inset-0 z-[100] ${isDrawerOpen ? "visible" : "invisible pointer-events-none"}`}
+            {createPortal(<div
+                className={`fixed inset-0 z-[100] m-0 p-0 ${isDrawerOpen ? "visible" : "invisible pointer-events-none"}`}
                 aria-hidden={!isDrawerOpen}
             >
                 <button
@@ -524,16 +520,16 @@ export default function Logistics({
                     tabIndex={isDrawerOpen ? 0 : -1}
                     aria-label="Close order timeline"
                     onClick={() => setIsDrawerOpen(false)}
-                    className={`absolute inset-0 h-full w-full bg-stone-950/40 transition-opacity duration-300 ${isDrawerOpen ? "opacity-100" : "opacity-0"}`}
+                    className={`absolute inset-0 z-0 m-0 h-full w-full bg-stone-950/40 transition-opacity duration-300 ${isDrawerOpen ? "opacity-100" : "opacity-0"}`}
                 />
                 <aside
                     role="dialog"
                     aria-modal={isDrawerOpen}
                     aria-labelledby="order-timeline-title"
                     inert={!isDrawerOpen}
-                    className={`absolute inset-y-0 right-0 flex h-full w-full max-w-2xl flex-col border-l border-[#F3E5D0] bg-[#FFFDFA] shadow-2xl transition-transform duration-300 ease-out ${isDrawerOpen ? "translate-x-0" : "translate-x-full"}`}
+                    className={`fixed inset-y-0 right-0 z-10 m-0 flex h-[100dvh] w-full max-w-lg flex-col border-l border-[#F3E5D0] bg-[#FFFDFA] shadow-2xl transition-transform duration-300 ease-out ${isDrawerOpen ? "translate-x-0" : "translate-x-full"}`}
                 >
-                    <header className="flex items-center justify-between gap-4 border-b border-[#F3E5D0] bg-[#FAF5EB] px-5 py-4 sm:px-8">
+                    <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[#F3E5D0] bg-[#FAF5EB] px-5 py-4 sm:px-8">
                         <div>
                             <h2 id="order-timeline-title" className="text-lg font-black text-[#844414]">Order Timeline</h2>
                             <p className="mt-1 text-xs text-stone-500">Order #{order.id} activity and progress</p>
@@ -548,7 +544,7 @@ export default function Logistics({
                         </button>
                     </header>
 
-                    <main className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
+                    <main className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-5 sm:px-8 sm:py-6">
                         <OrderProgressStepper status={order.status} />
             <div className="relative">
                 {/* Main vertical line */}
@@ -690,7 +686,7 @@ export default function Logistics({
             </div>
                     </main>
                 </aside>
-            </div>
+            </div>, document.body)}
         </>
     );
 }

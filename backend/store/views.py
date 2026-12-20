@@ -13,7 +13,9 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.core.files.storage import default_storage
 from django.utils import timezone
-from .models import (AddonPricing, CakeCustomization, Cart, CartItem, Category, CustomCakePricing, Order, OrderItem, Product, UserProfile, calculate_custom_cake_price, UploadedCakeRequest, DEFAULT_CUSTOM_CAKE_PRICES, DEFAULT_ADDON_PRICES,)
+from .models import (AddonPricing, CakeCustomization, Cart, CartItem, Category, CustomCakePricing, Order, OrderItem, Product, UserProfile, UploadedCakeRequest,)
+from .cake_pricing import apply_quote, calculate_custom_cake_price, refresh_custom_price
+from rest_framework.exceptions import ValidationError as PricingError
 from .serializers import ProductSerializer, CategorySerializer, CartSerializer, CartItemSerializer
 from .serializers import (AddonPricingSerializer, CakeCustomizationSerializer, CustomCakePricingSerializer, RegisterSerializer, UserProfileSerializer, UserSerializer, UploadedCakeRequestSerializer,)
 from .models_verification import SMSVerification
@@ -98,81 +100,29 @@ def get_categories(request):
     serializer = CategorySerializer(categories, many=True)
     return Response(serializer.data)
 
-@api_view(['GET'])
+@api_view(['GET', 'POST'])
 def get_custom_pricing(request):
-    for shape_key, shape_config in DEFAULT_CUSTOM_CAKE_PRICES.items():
-        for tier_name, tier_info in shape_config.items():
-            for size_name in tier_info["sizes"]:
-                for flavor_name, price_val in tier_info["prices"].items():
-                    CustomCakePricing.objects.get_or_create(
-                        shape=shape_key,
-                        tier=tier_name,
-                        size=size_name,
-                        flavor=flavor_name,
-                        defaults={"price": price_val}
-                    )
-
-    addon_names = {
-        "candle_single": "Candle (Single)",
-        "candle_number": "Candle (Number)",
-        "chocolate_small": "Chocolate (Small)",
-        "chocolate_medium": "Chocolate (Medium)",
-        "chocolate_large": "Chocolate (Large)",
-        "balls_small": "Balls (Small)",
-        "balls_medium": "Balls (Medium)",
-        "balls_large": "Balls (Large)",
-        "cherry_small": "Cherry (Small)",
-        "cherry_medium": "Cherry (Medium)",
-        "cherry_large": "Cherry (Large)",
-        "nuts": "Nuts",
-        "sprinkles": "Sprinkles",
-        "candle": "Candle",
-        "chocolate": "Chocolate",
-        "balls": "Balls",
-        "cherry": "Cherry",
-    }
-    for key, price_val in DEFAULT_ADDON_PRICES.items():
-        AddonPricing.objects.get_or_create(
-            key=key,
-            defaults={"name": addon_names.get(key, key.capitalize()), "price": price_val}
-        )
-    decoration_addons = [
-        ("ginko_leaf", "Ginkgo Leaf", "ginko_leaf", "All Themes"),
-        ("cute_flower", "White Flower", "cute_flower", "All Themes"),
-        ("giftbox", "Red Gift Box", "giftbox", "All Themes"),
-        ("mini_liquor", "Small Bottle", "mini_liquor", "All Themes"),
-        ("hershey_kisses", "Chocolate Kiss", "hershey_kisses", "All Themes"),
-        ("ribbon", "Bow Ribbon", "ribbon", "All Themes"),
-        ("oreo", "Oreo Cookie", "oreo", "All Themes"),
-        ("flower1", "Pink Rose", "flower1", "All Themes"),
-        ("flower2", "Cream Rose", "flower2", "All Themes"),
-        ("figurine", "Figurine", "figurine", "Wedding / Anniversary"),
-        ("birthday_topper1", "Birthday Topper 1", "birthday_topper1", "Birthday"),
-        ("birthday_topper2", "Birthday Topper 2", "birthday_topper2", "Birthday"),
-        ("congrats_topper", "Congrats Topper", "congrats_topper", "Others"),
-        ("happy_anniv_topper", "Happy Anniversary Topper", "happy_anniv_topper", "Wedding / Anniversary"),
-        ("love_topper", "Love Topper", "love_topper", "Wedding / Anniversary"),
-        ("wedding_topper", "Wedding Topper", "wedding_topper", "Wedding / Anniversary"),
-    ]
-    for key, name, blender_name, theme_group in decoration_addons:
-        AddonPricing.objects.get_or_create(
-            key=key,
-            defaults={"name": name, "blender_name": blender_name, "theme_group": theme_group, "price": Decimal("0.00")},
-        )
-
-    base_prices = CustomCakePricing.objects.all().order_by('shape', 'tier', 'size', 'flavor')
-    addon_prices = AddonPricing.objects.all().order_by('name')
-
+    if request.method == 'POST':
+        serializer = CakeCustomizationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(calculate_custom_cake_price(serializer.validated_data))
     return Response({
-        "base_prices": CustomCakePricingSerializer(base_prices, many=True).data,
-        "addon_prices": AddonPricingSerializer(addon_prices, many=True).data,
+        "base_prices": CustomCakePricingSerializer(CustomCakePricing.objects.filter(flavor=""), many=True).data,
+        "addon_prices": AddonPricingSerializer(AddonPricing.objects.all(), many=True).data,
     })
 
 # Cart
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_cart(request):
-    cart, created = Cart.objects.get_or_create(user=request.user)
+    cart, _ = Cart.objects.prefetch_related("items__product").get_or_create(user=request.user)
+    # Quote the same prefetched instances for both line items and cart.total.
+    for item in cart.items.all():
+        try:
+            refresh_custom_price(item)
+        except PricingError:
+            # Keep discontinued designs removable. Checkout still requires a valid quote.
+            continue
     serializer = CartSerializer(cart)
     return Response(serializer.data)
 
@@ -227,15 +177,19 @@ def update_cart_quantity(request):
         return Response({'error': 'Item ID and quantity are required'}, status=400)
     
     try:
-        item = CartItem.objects.get(id=item_id)
-        if int(quantity) < 1:
+        item = CartItem.objects.get(id=item_id, cart__user=request.user)
+        quantity = int(str(quantity))
+        if quantity < 1:
             item.delete()
             return Response({'error': 'Quantity must be at least 1'}, status=400)
+        refresh_custom_price(item)
         item.quantity = quantity
         item.save()
         serializer = CartItemSerializer(item)
         return Response(serializer.data)
     
+    except (TypeError, ValueError):
+        return Response({'error': 'Invalid cart item or quantity'}, status=400)
     except CartItem.DoesNotExist:
         return Response({'error': 'Cart item not found'}, status=400)
     
@@ -377,6 +331,8 @@ def create_order(request):
                 message = "The selected cake is no longer in your cart" if selected_id is not None else "Cart is empty"
                 return Response({"error": message}, status=400)
 
+            for item in items:
+                refresh_custom_price(item)
             total = sum(item.subtotal for item in items)
             order = Order.objects.create(
                 user=request.user,
@@ -421,6 +377,8 @@ def create_order(request):
             "order_id": order.id
         })
 
+    except (ValidationError, PricingError):
+        raise
     except Exception as e:
         return Response({"error": str(e)}, status=500)
             
@@ -589,52 +547,8 @@ def add_custom_cake_to_cart(request):
     if serializer.is_valid():
         data = serializer.validated_data
 
-        try:
-            layout = data.get("topping_layout") or {}
-            if not isinstance(layout, dict):
-                return Response({"topping_layout": "Invalid topping layout."}, status=400)
-            single = layout.get("candle", {})
-            number = layout.get("numberCandle", {})
-            if not all(isinstance(item, dict) and isinstance(item.get("enabled", False), bool)
-                       for item in (single, number)):
-                return Response({"topping_layout": "Invalid candle selection."}, status=400)
-            if "enabled" in single or "enabled" in number:
-                data["has_candle"] = single.get("enabled", False) or number.get("enabled", False)
-            price, candle_prices = calculate_custom_cake_price(
-                tier=data.get("tier"),
-                size=data.get("size"),
-                flavor=data.get("flavor"),
-                has_candle=data.get("has_candle", False),
-                has_chocolate=data.get("has_chocolate", False),
-                chocolate_sizes=(
-                    [layout.get("size", "medium") for layout in (data.get("topping_layout") or {}).get("chocolate", [])[:3]]
-                    if isinstance((data.get("topping_layout") or {}).get("chocolate"), list)
-                    else None
-                ),
-                has_balls=data.get("has_balls", False),
-                has_nuts=data.get("has_nuts", False),
-                has_cherry=data.get("has_cherry", False),
-                cherry_count=(
-                    len((data.get("topping_layout") or {}).get("cherry"))
-                    if isinstance((data.get("topping_layout") or {}).get("cherry"), list)
-                    else 1
-                ),
-                has_sprinkles=data.get("has_sprinkles", False),
-                selected_decorations=(
-                    (data.get("topping_layout") or {}).get("_decorations", {}).get("selected", [])
-                    if isinstance((data.get("topping_layout") or {}).get("_decorations"), dict)
-                    else []
-                ),
-                shape=data.get("shape", "round"),
-                candle_mode=single.get("mode", "gold"),
-                single_candle=single.get("enabled"),
-                number_candle=number.get("enabled"),
-                include_candle_prices=True,
-            )
-        except CustomCakePricing.DoesNotExist:
-            return Response({
-                "error": "No price is configured for the selected tier, size, and flavor."
-            }, status=status.HTTP_400_BAD_REQUEST)
+        quote = calculate_custom_cake_price(data)
+        price = quote["total"]
 
         with transaction.atomic():
             customization_record = serializer.save(user=request.user, price=price)
@@ -644,8 +558,7 @@ def add_custom_cake_to_cart(request):
                 customization_id=customization_record.id,
             )
 
-            if candle_prices:
-                customization_snapshot["candle_prices"] = candle_prices
+            apply_quote(customization_snapshot, quote)
 
             # Get or create the user's cart and add the custom cake atomically.
             cart, _ = Cart.objects.get_or_create(user=request.user)

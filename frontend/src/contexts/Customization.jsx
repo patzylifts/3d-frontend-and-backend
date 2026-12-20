@@ -5,7 +5,7 @@ import { DEFAULT_CHOCOLATE_LAYOUT, hydrateChocolateLayouts, resizeChocolateLayou
 import { updateChocolateRotation } from "../utils/chocolateRotation";
 import { CAKE_TEXTURES } from "../components/cake/cakeTextures";
 
-const cakeColors = [
+export const cakeColors = [
     { color: "#683434", name: "brown" },
     { color: "#70fd9d", name: "mint" },
     { color: "#52e7d4", name: "blue" },
@@ -21,7 +21,7 @@ const cakeColors = [
     { color: "#f3e5ab", name: "vanilla" },
 ];
 
-const icingColors = [
+export const icingColors = [
     { color: "#3B1F18", name: "chocolate" },
     { color: "#F6ECC9", name: "vanilla cream" },
     { color: "#F7A8C8", name: "pink" },
@@ -120,9 +120,7 @@ const getInitialSelectedDecorations = (initialState) => {
     const requested = Array.isArray(saved)
         ? saved.filter(Boolean)
         : typeof initialState?.decoration === "string" ? [initialState.decoration] : [];
-    const theme = ["birthday", "wedding", "others"].includes(initialState?.cake_theme)
-        ? initialState.cake_theme
-        : "birthday";
+    const theme = restoredTheme(initialState);
     let hasOccasionTopper = false;
     const counts = new Map();
     return requested.filter((id) => {
@@ -250,6 +248,7 @@ const hydrateToppingLayout = (initialState) => {
         if (!savedLayout[id]) break;
         layout[id] = { ...DEFAULT_TOPPING_LAYOUT.balls, ...savedLayout[id] };
     }
+    if (initialState?.shape === "rectangle") layout.inscription.face = "front";
     return layout;
 };
 
@@ -274,32 +273,14 @@ const normalizeCandleMode = (value) => value === "number" ? "number" : "gold";
 // Keep older saved candle colors intact. White uses the silver finish in the customizer.
 const normalizeCandleColor = (value) => value === "silver" || value === "white" ? value : "gold";
 
-const DEFAULT_CAKE_PRICES = {
-    tier1: { "Choco Moist": 1000, "Vanilla Chiffon": 900, "Ube Chiffon": 900 },
-    tier2: { "Choco Moist": 1800, "Vanilla Chiffon": 1600, "Ube Chiffon": 1600 },
-    tier3: { "Choco Moist": 2800, "Vanilla Chiffon": 2500, "Ube Chiffon": 2500 },
-    tier4: { "Choco Moist": 3800, "Vanilla Chiffon": 3400, "Ube Chiffon": 3400 },
-};
-
-const DEFAULT_ADDON_PRICES = {
-    candle_single: 50,
-    candle_number: 100,
-    chocolate_small: 100,
-    chocolate_medium: 150,
-    chocolate_large: 200,
-    balls_small: 75,
-    balls_medium: 100,
-    balls_large: 125,
-    cherry_small: 30,
-    cherry_medium: 50,
-    cherry_large: 70,
-    nuts: 75,
-    sprinkles: 50,
-    candle: 100,
-    chocolate: 150,
-    balls: 100,
-    cherry: 50,
-};
+function restoredTheme(state) {
+    const saved = state?.topping_layout;
+    const theme = saved?._design?.theme ?? state?.cake_theme;
+    if (Object.hasOwn(OCCASION_TOPPERS_BY_THEME, theme)) return theme;
+    const ids = saved?._decorations?.selected ?? [];
+    if (ids.includes("figurine") || ids.some(id => OCCASION_TOPPERS_BY_THEME.wedding.has(id))) return "wedding";
+    return ids.some(id => OCCASION_TOPPERS_BY_THEME.others.has(id)) ? "others" : "birthday";
+}
 
 const CustomizationContext = createContext({});
 
@@ -406,7 +387,7 @@ export const CustomizationProvider = (props) => {
         setDesignStyleState(style);
     };
     const [cakeTheme, setCakeThemeState] = useState(
-        () => ["birthday", "wedding", "others"].includes(initialState?.cake_theme) ? initialState.cake_theme : "birthday"
+        () => restoredTheme(initialState)
     );
     const [selectedDecoration, setSelectedDecorationState] = useState(
         () => {
@@ -608,6 +589,8 @@ export const CustomizationProvider = (props) => {
     };
     const setCakeForm = (nextForm) => {
         setForm(nextForm);
+        if (nextForm === 2) setInscriptionLayout({ face: "front" });
+        if (nextForm === 3 && selectedTierIndex) setSelectedSize(CAKE_SIZES[0].sizes[0]);
         if (nextForm === 3) {
             setSelectedTierIndex(0);
             resizeFlavors(1);
@@ -625,8 +608,8 @@ export const CustomizationProvider = (props) => {
     };
     const [basePrices, setBasePrices] = useState([]);
     const [addonPrices, setAddonPrices] = useState([]);
-    const [pricingLoading, setPricingLoading] = useState(true);
-    const [pricingError, setPricingError] = useState("");
+    const [configLoading, setPricingLoading] = useState(true);
+    const [configError, setPricingError] = useState("");
     // LANDMARK: init topping layout (ADMIN FIX)
     const [toppingLayout, setToppingLayout] = useState(
         () => hydrateToppingLayout(initialState)
@@ -670,7 +653,7 @@ export const CustomizationProvider = (props) => {
     const setInscriptionLayout = (changes) => {
         setToppingLayout((previous) => ({
             ...previous,
-            inscription: normalizeCakeMessageLayout({ ...previous.inscription, ...changes }),
+            inscription: normalizeCakeMessageLayout({ ...previous.inscription, ...changes, ...(form === 2 && { face: "front" }) }),
         }));
     };
     const setTextSize = (size) => {
@@ -818,6 +801,7 @@ export const CustomizationProvider = (props) => {
     };
 
     useEffect(() => {
+        if (props.readOnly) return;
         let isMounted = true;
 
         async function fetchPricing() {
@@ -849,107 +833,50 @@ export const CustomizationProvider = (props) => {
         return () => {
             isMounted = false;
         };
-    }, [BASEURL]);
+    }, [BASEURL, props.readOnly]);
 
-    const getBasePrice = () => {
-        const currentShape = form === 1 ? "round" : form === 3 ? "heart" : "rectangle";
-        const configuredPrice = basePrices.find((item) =>
-            (item.shape || "round") === currentShape &&
-            item.tier === tier.tier &&
-            item.size === selectedSize &&
-            item.flavor === pricingFlavor
-        );
-
-        if (configuredPrice) return Number(configuredPrice.price);
-        return DEFAULT_CAKE_PRICES[tier.tierKey]?.[pricingFlavor] ?? 1000;
-    };
-
-    const getAddonPrice = (key) => {
-        const configuredAddon = addonPrices.find((item) => item.key === key);
-        if (key === "candle_single" || key === "candle_number") {
-            return configuredAddon && configuredAddon.active !== false ? Number(configuredAddon.price) : DEFAULT_ADDON_PRICES[key];
-        }
-        if (configuredAddon) return Number(configuredAddon.price);
-
-        // Fallbacks if specific key not present
-        if (key.startsWith("chocolate_")) {
-            const fallback = addonPrices.find((item) => item.key === "chocolate");
-            if (fallback) return Number(fallback.price);
-        }
-        if (key.startsWith("balls_")) {
-            const fallback = addonPrices.find((item) => item.key === "balls");
-            if (fallback) return Number(fallback.price);
-        }
-        if (key.startsWith("cherry_")) {
-            const fallback = addonPrices.find((item) => item.key === "cherry");
-            if (fallback) return Number(fallback.price);
-        }
-
-        return DEFAULT_ADDON_PRICES[key] ?? 0;
-    };
-
-    const getPriceBreakdown = () => {
-        const base = getBasePrice();
-        let addons = 0;
-        const items = [];
-        const addItem = (key, label, amount, quantity = 1) => {
-            addons += amount;
-            const existing = items.find((item) => item.key === key);
-            if (existing) {
-                existing.quantity += quantity;
-                existing.amount += amount;
-            } else {
-                items.push({ key, label, quantity, amount });
+    // Only price-bearing fields participate. Moving a marker or editing a message
+    // must never trigger a quote or send customer text to the pricing endpoint.
+    const shape = form === 3 ? "heart" : form === 2 ? "rectangle" : "round";
+    const sizeOnly = layout => ({ size: layout.size });
+    const request = JSON.stringify({
+        shape, tier: tier.tier, size: selectedSize, candle_number: candleNumber,
+        tier_flavors: Object.fromEntries(TIER_FLAVOR_LABELS[selectedTierIndex + 1].map((label, i) => [label, selectedTierFlavors[i]])),
+        has_chocolate: chocolate, has_balls: balls, has_nuts: nuts, has_cherry: cherry, has_sprinkles: sprinkles,
+        topping_layout: {
+            _design: { style: designStyle, texture: cakeTexture.selectedTexture },
+            _decorations: { selected: selectedDecorations, transforms: Object.fromEntries(
+                Object.entries(decorationTransforms).filter(([, value]) => value.size).map(([id, value]) => [id, sizeOnly(value)])) },
+            candle: { enabled: singleCandle, ...sizeOnly(toppingLayout.candle) },
+            numberCandle: { enabled: numberCandle, ...sizeOnly(toppingLayout.numberCandle) },
+            chocolate: chocolateLayouts.map(sizeOnly), cherry: cherryLayouts.map(() => ({})),
+            ...Object.fromEntries(ballIds.map(id => [id, sizeOnly(toppingLayout[id])])),
+        },
+    });
+    const [quote, setQuote] = useState(null);
+    useEffect(() => {
+        if (props.readOnly) return;
+        const controller = new AbortController();
+        const timer = setTimeout(async () => {
+            try {
+                const res = await fetch(`${BASEURL}/api/custom-pricing/`, {
+                    method: "POST", headers: { "Content-Type": "application/json" }, body: request, signal: controller.signal,
+                });
+                const data = await res.json();
+                if (!res.ok || !Array.isArray(data.items) || !Number.isFinite(Number(data.total))) {
+                    throw new Error(data.error || "Pricing is unavailable. Please retry.");
+                }
+                if (!controller.signal.aborted) setQuote({ request, items: data.items, total: Number(data.total) });
+            } catch (error) {
+                if (!controller.signal.aborted) setQuote({ request, error: error.message });
             }
-        };
-
-        if (singleCandle) addItem("candle_single", "Single Candle", getAddonPrice("candle_single"));
-        if (numberCandle) addItem("candle_number", `Number Candle (#${candleNumber})`, getAddonPrice("candle_number"));
-
-        // Chocolate pricing: per piece, based on size.
-        if (chocolate) {
-            chocolateLayouts.forEach((layout) => {
-                const chocSize = (layout.size || "medium").toLowerCase();
-                const chocLabel = chocSize[0].toUpperCase() + chocSize.slice(1);
-                addItem(`chocolate_${chocSize}`, `Chocolate (${chocLabel})`, getAddonPrice(`chocolate_${chocSize}`));
-            });
-        }
-
-        // Balls pricing: small, medium, large
-        if (balls) {
-            const ballsSize = (toppingLayout.balls?.size || "medium").toLowerCase();
-            const ballsLabel = ballsSize[0].toUpperCase() + ballsSize.slice(1);
-            const key = `balls_${ballsSize}`;
-            addItem(key, `Balls (${ballsLabel})`, getAddonPrice(key));
-        }
-
-        // Nuts pricing
-        if (nuts) {
-            addItem("nuts", "Nuts", getAddonPrice("nuts"));
-        }
-
-        // Cherries have one fixed size and one per-cherry price.
-        if (cherry) {
-            const count = Math.max(1, cherryLayouts.length);
-            addItem("cherry_small", "Cherry", count * getAddonPrice("cherry_small"), count);
-        }
-
-        // Sprinkles pricing
-        if (sprinkles) {
-            addItem("sprinkles", "Sprinkles", getAddonPrice("sprinkles"));
-        }
-
-        (selectedDecorations || []).forEach((decorationKey) => {
-            if (decorationKey === "candle_single" || decorationKey === "candle_number") return;
-            const addon = addonPrices.find((item) => item.key === decorationKey);
-            if (addon && addon.active !== false) {
-                addItem(decorationKey, addon.name || addon.label || null, Number(addon.price));
-            }
-        });
-
-        return { base, items, addons, total: base + addons };
-    };
-
+        }, 120);
+        return () => { clearTimeout(timer); controller.abort(); };
+    }, [BASEURL, request, props.readOnly]);
+    const current = quote?.request === request ? quote : null;
+    const pricingLoading = configLoading || !current;
+    const pricingError = configError || current?.error || "";
+    const getPriceBreakdown = () => current?.items ? current : { items: [], total: null };
     const calculatePrice = () => getPriceBreakdown().total;
 
     const handleTierChange = (idx) => {
@@ -1013,6 +940,7 @@ export const CustomizationProvider = (props) => {
         }
     };
 
+    const inscription = form === 2 ? { ...toppingLayout.inscription, face: "front" } : toppingLayout.inscription;
     return (
         <CustomizationContext.Provider
             value={{
@@ -1107,7 +1035,7 @@ export const CustomizationProvider = (props) => {
                 basePrices,
                 addonPrices,
                 toppingLayout: {
-                    ...toppingLayout,
+                    ...toppingLayout, inscription,
                     candle: { ...toppingLayout.candle, enabled: singleCandle },
                     numberCandle: { ...toppingLayout.numberCandle, enabled: numberCandle },
                     _tierColors: {
@@ -1126,8 +1054,8 @@ export const CustomizationProvider = (props) => {
                 setTextFont,
                 inscriptionColor,
                 setInscriptionColor,
-                inscriptionLayout: form === 3 && toppingLayout.inscription.surface === "side"
-                    ? { ...toppingLayout.inscription, surface: "top" } : toppingLayout.inscription,
+                inscriptionLayout: form === 3 && inscription.surface === "side"
+                    ? { ...inscription, surface: "top" } : inscription,
                 setInscriptionLayout,
                 textSize: toppingLayout.inscription.textSize,
                 setTextSize,

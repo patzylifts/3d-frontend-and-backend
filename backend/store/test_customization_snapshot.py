@@ -48,6 +48,87 @@ class CustomizationSnapshotTests(APITestCase):
             },
         }
 
+    def test_live_pricing_and_webp_survive_cart_and_checkout_revalidation(self):
+        design = self.design("rectangle")
+        design.update(price="0.01", has_candle=False, has_chocolate=False, has_nuts=False,
+                      has_cherry=False, has_balls=True)
+        layout = design["topping_layout"]
+        layout.update({
+            "_design": {"theme": "wedding", "style": "wafer_paper", "texture": "cream"},
+            "_preview": {"image": "data:image/webp;base64,Y2FrZQ=="},
+            "inscription": {"face": "back", "surface": "side", "tier": 1, "sideY": 0.85},
+            "balls": {"size": "small"}, "balls-1": {"size": "large"},
+            "_decorations": {"selected": ["flower1", "flower1", "figurine"],
+                             "transforms": {"flower1-1": {"size": "medium", "contact": [1, 2, 3]}}},
+        })
+        design["tier_flavors"]["Top Tier"] = "Vanilla with Strawberry Filling"
+        for key, price in {"shape_rectangle": 20, "style_wafer_paper": 30, "texture_cream": 40,
+                           "flavor_vanillaStrawberry": 12, "flavor_ubeCustard": 10, "balls_small": 5,
+                           "balls_large": 15, "flower1": 25, "flower1_medium": 35, "figurine": 8}.items():
+            self.assertEqual(AddonPricing.objects.filter(key=key).update(price=price), 1)
+        stack = CustomCakePricing.objects.get(shape="rectangle", tier=design["tier"], size=design["size"], flavor="")
+        stack.price = 1800
+        stack.save()
+        quote = self.client.post("/api/custom-pricing/", design, format="json")
+        self.assertEqual(quote.status_code, 200, quote.data)
+        self.assertEqual(quote.data["total"], "2000.00")
+        result = self.client.post("/api/cake-customization/", design, format="json")
+        self.assertEqual(result.status_code, 201, result.data)
+        item = CartItem.objects.get()
+        self.assertEqual(item.customization["price_breakdown"], quote.data["items"])
+        self.assertEqual(item.customization["topping_layout"]["inscription"]["face"], "front")
+        AddonPricing.objects.filter(key="texture_cream").update(price=50)
+        cart = self.client.get("/api/cart/").data
+        self.assertEqual(cart["items"][0]["item_unit_price"], "2010.00")
+        self.assertEqual(float(cart["total"]), 2010)
+        update = self.client.post("/api/cart/update/", {"item_id": item.id, "quantity": 2}, format="json")
+        self.assertEqual(update.data["item_unit_price"], "2010.00")
+        AddonPricing.objects.filter(key="texture_cream").update(price=60)
+        order = self.checkout()
+        saved = self.client.get(f"/api/orders/customer/orders/{order}/").data["items"][0]["customization"]
+        self.assertEqual(saved["price"], "2020.00")
+        self.assertEqual(saved["topping_layout"], item.customization["topping_layout"])
+
+    def test_invalid_quotes_and_discontinued_designs_cannot_be_ordered(self):
+        design = self.design()
+        layout = design["topping_layout"]
+        layout["candle"]["enabled"] = "false"
+        self.assertEqual(self.client.post("/api/custom-pricing/", design, format="json").status_code, 400)
+        layout["candle"]["enabled"] = True
+        layout["numberCandle"] = {"enabled": True, "size": "medium"}
+        layout["_decorations"] = {"selected": ["flower1"] * 6}
+        self.assertEqual(self.client.post("/api/cake-customization/", design, format="json").status_code, 400)
+        layout["_decorations"]["selected"].pop()
+        self.add_design(design)
+        item = CartItem.objects.get()
+        self.assertEqual(set(item.customization["candle_prices"]), {"candle_single", "candle_number"})
+        AddonPricing.objects.filter(key="shape_round").update(active=False)
+        self.assertEqual(self.client.get("/api/cart/").status_code, 200)
+        order = self.client.post("/api/orders/create/", {
+            "delivery_date": (timezone.localdate() + timedelta(days=2)).isoformat(),
+            "delivery_time": "10:00",
+        }, format="json")
+        self.assertEqual(order.status_code, 400, order.data)
+        self.assertTrue(CartItem.objects.filter(pk=item.pk).exists())
+
+    def test_admin_changes_are_atomic_and_inactive_heart_size_blocks_purchase(self):
+        url = "/api/admin/custom-pricing/"
+        self.assertIn(self.client.get(url).status_code, (401, 403))
+        self.client.force_authenticate(self.admin)
+        entries = self.client.get(url).data
+        self.assertEqual({r["section"] for r in entries},
+                         {"Shape", "Sizes (Selected Sizes)", "Style", "Texture", "Flavors", "Decorations"})
+        heart = next(r for r in entries if r.get("group", "").startswith("Heart"))
+        design = dict(shape="heart", tier="1 Tier Cake", size=heart["label"])
+        for price in ["-1", "NaN", "abc", "1.005"]:
+            self.assertEqual(self.client.patch(url, [dict(heart, price=price)], format="json").status_code, 400)
+        row = dict(heart, price="800.50", active=False)
+        self.assertEqual(self.client.patch(url, [row, dict(row, id=999999)], format="json").status_code, 400)
+        self.assertTrue(CustomCakePricing.objects.get(pk=row["id"]).active)
+        self.assertEqual(self.client.post("/api/custom-pricing/", design, format="json").status_code, 200)
+        self.assertEqual(self.client.patch(url, [row], format="json").status_code, 200)
+        self.assertEqual(self.client.post("/api/cake-customization/", design, format="json").status_code, 400)
+
     def add_design(self, design):
         CustomCakePricing.objects.update_or_create(
             shape=design["shape"], tier=design["tier"], size=design["size"], flavor=design["flavor"],

@@ -14,7 +14,7 @@ test("finalizing renders the exact scene and camera immediately before capturing
         domElement: { toDataURL: (format) => { calls.push(format); return image; } },
     };
     assert.equal(captureCakePreview({ gl, scene, camera }), image);
-    assert.deepEqual(calls, [[scene, camera], "image/png"]);
+    assert.deepEqual(calls, [[scene, camera], "image/webp"]);
     const saved = JSON.parse(JSON.stringify({ topping_layout: { chocolate: { x: 30, y: 70 }, _preview: { version: 1, image } } }));
     assert.equal(getCakePreviewImage(saved), image);
 });

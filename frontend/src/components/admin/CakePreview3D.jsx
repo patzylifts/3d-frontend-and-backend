@@ -1,84 +1,60 @@
 // src/components/admin/CakePreview3D.jsx
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
-import { OrbitControls, ContactShadows } from "@react-three/drei";
-import * as THREE from "three";
-import { CakeModel, RealisticLighting } from "../../pages/BuildBentoPage.jsx";
-import { CAKE_SIZES, CustomizationProvider } from "../../contexts/Customization";
+import { OrbitControls } from "@react-three/drei";
+import { CakeScene, cakeRenderer, RealisticLighting } from "../cake/CakeStudio";
+import { CustomizationProvider, useCustomization } from "../../contexts/Customization";
+import { cakeBaseId, preloadCakeAsset } from "../cake/cakeAssets";
 import { ToppingDragProvider } from "../ToppingDragControls";
 
-function PreviewLoadingFallback({ setIsReady }) {
-    useEffect(() => {
-        setIsReady(false);
-    }, [setIsReady]);
-
-    return null;
-}
-
 export default function CakePreview3D({ customization }) {
-    return <InteractiveCakePreview key={JSON.stringify(customization)} customization={customization} />;
+    return <CustomizationProvider initialState={customization} readOnly>
+        <ToppingDragProvider><InteractiveCakePreview /></ToppingDragProvider>
+    </CustomizationProvider>;
 }
 
-function InteractiveCakePreview({ customization }) {
+function InteractiveCakePreview() {
+    const { form, designStyle, selectedTierIndex, selectedDecorations, singleCandle, numberCandle,
+        chocolate, cherry, nuts, balls, sprinkles, cakeTexture, loadingDecorations } = useCustomization();
+    useEffect(() => {
+        const assets = new Set(["stand", cakeBaseId(form, selectedTierIndex, designStyle), ...selectedDecorations]);
+        for (const [id, enabled] of Object.entries({ candle_single: singleCandle, candle_number: numberCandle,
+            chocolate, cherry, nuts, balls, sprinkles })) if (enabled) assets.add(id);
+        for (const id of assets) if (id !== "floral") preloadCakeAsset(id);
+    }, [form, selectedTierIndex, designStyle, selectedDecorations, singleCandle, numberCandle, chocolate, cherry, nuts, balls, sprinkles]);
     const [isReady, setIsReady] = useState(false);
     const cakeGroupRef = useRef(null);
     const controlsRef = useRef(null);
 
-    const tierIndex = CAKE_SIZES.findIndex(
-        t => t.tier === customization?.tier
-    );
-
-    const safeTierIndex = tierIndex === -1 ? 0 : tierIndex;
-
+    const loading = !isReady || cakeTexture.loading || loadingDecorations.length > 0;
     return (
-        <CustomizationProvider initialState={customization}>
-            <ToppingDragProvider>
-            <div className="relative h-full w-full bg-[#FCF8EE]">
-                {!isReady && (
-                    <div
-                        role="status"
-                        aria-live="polite"
-                        className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-[#FCF8EE]/90"
-                    >
-                        <span className="sr-only">Loading custom cake preview</span>
-                        <div className="h-20 w-20 animate-spin rounded-full border-[7px] border-[#F3E5D0] border-l-[#C05A11]" />
-                    </div>
-                )}
-                <Canvas
-                    dpr={[1, 2]}
-                    camera={{ fov: 40, position: [0, 4, 5] }}
-                    shadows={{ type: THREE.PCFShadowMap }}
-                    gl={{ toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.15, outputColorSpace: THREE.SRGBColorSpace }}
+        <div className="relative h-full w-full bg-[#FCF8EE]">
+            {loading && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-[#FCF8EE]/90"
                 >
-                    <color attach="background" args={["#FCF8EE"]} />
-                    <fog attach="fog" args={["#FCF8EE", 16, 28]} />
-                    <RealisticLighting />
-
-                    {/* LANDMARK: now CakeModel reads REAL saved state */}
-                    <ContactShadows
-                        position={[0, -2.3, 0]}
-                        opacity={0.18}
-                        scale={6}
-                        blur={2.5}
-                        color="#5C4033"
-                    />
-
-                    <Suspense fallback={<PreviewLoadingFallback setIsReady={setIsReady} />}>
-                        <CakeModel selectedTierIndex={safeTierIndex} cakeGroupRef={cakeGroupRef} controlsRef={controlsRef} onReady={setIsReady} readOnlyToppings />
-                    </Suspense>
-
-                    <OrbitControls
-                        ref={controlsRef}
-                        enablePan={false}
-                        minDistance={3}
-                        maxDistance={12}
-                        minPolarAngle={0}
-                        maxPolarAngle={Math.PI}
-                        target={[0, 1.2, 0]}
-                    />
-                </Canvas>
-            </div>
-            </ToppingDragProvider>
-        </CustomizationProvider>
+                    <span className="sr-only">Loading custom cake preview</span>
+                    <div className="size-10 motion-safe:animate-spin rounded-full border-4 border-[#F3E5D0] border-l-[#C05A11]" />
+                </div>
+            )}
+            <Canvas frameloop="demand" dpr={[1, 1.5]} {...cakeRenderer}>
+                <RealisticLighting />
+                <Suspense fallback={null}>
+                    <CakeScene selectedTierIndex={selectedTierIndex} cakeGroupRef={cakeGroupRef}
+                        controlsRef={controlsRef} onReady={setIsReady} readOnlyToppings />
+                </Suspense>
+                <OrbitControls
+                    makeDefault ref={controlsRef}
+                    enablePan={false}
+                    minDistance={3}
+                    maxDistance={12}
+                    minPolarAngle={Math.PI / 6}
+                    maxPolarAngle={Math.PI / 2}
+                    target={[0, 1.2, 0]}
+                />
+            </Canvas>
+        </div>
     );
 }

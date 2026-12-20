@@ -7,7 +7,10 @@ from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from .models import CakeCustomization
 from .serializers import AdminCakeCustomizationSerializer
-from .models import AddonPricing, CustomCakePricing, OrderItem, Product, DEFAULT_CUSTOM_CAKE_PRICES, DEFAULT_ADDON_PRICES
+from .models import AddonPricing, CustomCakePricing, OrderItem, Product
+from .cake_options import OPTIONS, TIERS
+from django.db import transaction
+from rest_framework import serializers
 from .serializers import (
     AddonPricingSerializer,
     CustomCakePricingSerializer,
@@ -91,23 +94,41 @@ def admin_delete_product(request, pk):
         )
     return Response({"message": "Product deleted"})
 
-@api_view(['GET'])
+class PricingChange(serializers.Serializer):
+    id = serializers.IntegerField(min_value=1)
+    kind = serializers.ChoiceField(choices=["stack", "option"])
+    price = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+    active = serializers.BooleanField()
+
+
+@api_view(["GET", "PATCH"])
 @permission_classes([IsAdminUser])
+@transaction.atomic
 def admin_get_custom_pricing(request):
-    for shape_key, shape_config in DEFAULT_CUSTOM_CAKE_PRICES.items():
-        for tier_name, tier_info in shape_config.items():
-            for size_name in tier_info["sizes"]:
-                for flavor_name, price_val in tier_info["prices"].items():
-                    CustomCakePricing.objects.get_or_create(
-                        shape=shape_key,
-                        tier=tier_name,
-                        size=size_name,
-                        flavor=flavor_name,
-                        defaults={"price": price_val}
-                    )
-    pricing = CustomCakePricing.objects.all().order_by('shape', 'tier', 'size', 'flavor')
-    serializer = CustomCakePricingSerializer(pricing, many=True)
-    return Response(serializer.data)
+    if request.method == "PATCH":
+        changes = PricingChange(data=request.data, many=True, allow_empty=False)
+        changes.is_valid(raise_exception=True)
+        for change in changes.validated_data:
+            stack = change["kind"] == "stack"
+            rows = (CustomCakePricing.objects.filter(flavor="") if stack
+                    else AddonPricing.objects.filter(key__in=OPTIONS))
+            if not rows.filter(pk=change["id"]).update(price=change["price"], active=change["active"]):
+                raise serializers.ValidationError("Unknown pricing option.")
+
+    sizes = CustomCakePricing.objects.filter(flavor="")
+    entries = []
+    for row in sorted(sizes, key=lambda r: (r.shape, len(TIERS.get(r.tier, ([],))[0]), r.id)):
+        if row.tier in TIERS and row.size in TIERS[row.tier][1]:
+            entries.append(dict(kind="stack", id=row.id, section="Sizes (Selected Sizes)",
+                                group=f"{row.shape.title()} · {row.tier}", label=row.size,
+                                price=str(row.price), active=row.active))
+    prices = AddonPricing.objects.in_bulk(OPTIONS, field_name="key")
+    for key, option in OPTIONS.items():
+        if key in prices:
+            row = prices[key]
+            entries.append(dict(kind="option", id=row.id, **option, price=str(row.price), active=row.active))
+    return Response(entries)
+
 
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
@@ -146,58 +167,6 @@ def admin_delete_custom_pricing(request, pk):
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def admin_get_addon_pricing(request):
-    addon_names = {
-        "candle_single": "Candle (Single)",
-        "candle_number": "Candle (Number)",
-        "chocolate_small": "Chocolate (Small)",
-        "chocolate_medium": "Chocolate (Medium)",
-        "chocolate_large": "Chocolate (Large)",
-        "balls_small": "Balls (Small)",
-        "balls_medium": "Balls (Medium)",
-        "balls_large": "Balls (Large)",
-        "cherry_small": "Cherry (Small)",
-        "cherry_medium": "Cherry (Medium)",
-        "cherry_large": "Cherry (Large)",
-        "nuts": "Nuts",
-        "sprinkles": "Sprinkles",
-        "candle": "Candle",
-        "chocolate": "Chocolate",
-        "balls": "Balls",
-        "cherry": "Cherry",
-    }
-    for key, price_val in DEFAULT_ADDON_PRICES.items():
-        AddonPricing.objects.get_or_create(
-            key=key,
-            defaults={"name": addon_names.get(key, key.capitalize()), "price": price_val}
-        )
-    decoration_addons = [
-        ("ginko_leaf", "Ginkgo Leaf", "ginko_leaf", "All Themes"),
-        ("cute_flower", "White Flower", "cute_flower", "All Themes"),
-        ("giftbox", "Red Gift Box", "giftbox", "All Themes"),
-        ("mini_liquor", "Small Bottle", "mini_liquor", "All Themes"),
-        ("hershey_kisses", "Chocolate Kiss", "hershey_kisses", "All Themes"),
-        ("ribbon", "Bow Ribbon", "ribbon", "All Themes"),
-        ("oreo", "Oreo Cookie", "oreo", "All Themes"),
-        ("flower1", "Pink Rose", "flower1", "All Themes"),
-        ("flower2", "Cream Rose", "flower2", "All Themes"),
-        ("figurine", "Figurine", "figurine", "Wedding / Anniversary"),
-        ("birthday_topper1", "Birthday Topper 1", "birthday_topper1", "Birthday"),
-        ("birthday_topper2", "Birthday Topper 2", "birthday_topper2", "Birthday"),
-        ("congrats_topper", "Congrats Topper", "congrats_topper", "Others"),
-        ("happy_anniv_topper", "Happy Anniversary Topper", "happy_anniv_topper", "Wedding / Anniversary"),
-        ("love_topper", "Love Topper", "love_topper", "Wedding / Anniversary"),
-        ("wedding_topper", "Wedding Topper", "wedding_topper", "Wedding / Anniversary"),
-    ]
-    for key, name, blender_name, theme_group in decoration_addons:
-        AddonPricing.objects.update_or_create(
-            key=key,
-            defaults={
-                "name": name,
-                "blender_name": blender_name,
-                "theme_group": theme_group,
-                "price": Decimal("0.00"),
-            },
-        )
     addons = AddonPricing.objects.all().order_by('name')
     serializer = AddonPricingSerializer(addons, many=True)
     return Response(serializer.data)

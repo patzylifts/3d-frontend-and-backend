@@ -34,6 +34,7 @@ class CustomCakePricing(models.Model):
     SHAPE_CHOICES = [
         ("round", "Round"),
         ("rectangle", "Rectangle"),
+        ("heart", "Heart"),
     ]
 
     FLAVOR_CHOICES = [
@@ -45,7 +46,8 @@ class CustomCakePricing(models.Model):
     shape = models.CharField(max_length=20, choices=SHAPE_CHOICES, default="round")
     tier = models.CharField(max_length=50)
     size = models.CharField(max_length=100)
-    flavor = models.CharField(max_length=50, choices=FLAVOR_CHOICES)
+    flavor = models.CharField(max_length=50, choices=FLAVOR_CHOICES, blank=True, default="")
+    active = models.BooleanField(default=True)
     price = models.DecimalField(max_digits=10, decimal_places=2)
 
     class Meta:
@@ -73,172 +75,6 @@ class AddonPricing(models.Model):
 
     def __str__(self):
         return f"{self.name}: {self.price}"
-
-DEFAULT_CUSTOM_CAKE_PRICES = {
-    "round": {
-        "1 Tier Cake": {
-            "sizes": ["Bento Cake", "Tall Bento Cake", "Standard", "Tall Cake"],
-            "prices": {
-                "Choco Moist": Decimal("1000.00"),
-                "Vanilla Chiffon": Decimal("900.00"),
-                "Ube Chiffon": Decimal("900.00"),
-            },
-        },
-        "Mini 2 Tier": {
-            "sizes": ["6x4 & 4x4", "6x6 Cake", "6x8 Cake", "8x5 Cake"],
-            "prices": {
-                "Choco Moist": Decimal("1800.00"),
-                "Vanilla Chiffon": Decimal("1600.00"),
-                "Ube Chiffon": Decimal("1600.00"),
-            },
-        },
-        "3 Tier Cake": {
-            "sizes": ["4x5, 6x6 & 8x5"],
-            "prices": {
-                "Choco Moist": Decimal("2800.00"),
-                "Vanilla Chiffon": Decimal("2500.00"),
-                "Ube Chiffon": Decimal("2500.00"),
-            },
-        },
-        "4 Tier Cake": {
-            "sizes": ["4x4 & 6x6, 8x5 & 10x4"],
-            "prices": {
-                "Choco Moist": Decimal("3800.00"),
-                "Vanilla Chiffon": Decimal("3400.00"),
-                "Ube Chiffon": Decimal("3400.00"),
-            },
-        },
-    },
-    "rectangle": {
-        "1 Tier Cake": {
-            "sizes": ["Bento Cake", "Tall Bento Cake", "Standard", "Tall Cake"],
-            "prices": {
-                "Choco Moist": Decimal("1150.00"),
-                "Vanilla Chiffon": Decimal("1050.00"),
-                "Ube Chiffon": Decimal("1050.00"),
-            },
-        },
-        "Mini 2 Tier": {
-            "sizes": ["6x4 & 4x4", "6x6 Cake", "6x8 Cake", "8x5 Cake"],
-            "prices": {
-                "Choco Moist": Decimal("2000.00"),
-                "Vanilla Chiffon": Decimal("1800.00"),
-                "Ube Chiffon": Decimal("1800.00"),
-            },
-        },
-        "3 Tier Cake": {
-            "sizes": ["4x5, 6x6 & 8x5"],
-            "prices": {
-                "Choco Moist": Decimal("3100.00"),
-                "Vanilla Chiffon": Decimal("2800.00"),
-                "Ube Chiffon": Decimal("2800.00"),
-            },
-        },
-        "4 Tier Cake": {
-            "sizes": ["4x4 & 6x6, 8x5 & 10x4"],
-            "prices": {
-                "Choco Moist": Decimal("4200.00"),
-                "Vanilla Chiffon": Decimal("3800.00"),
-                "Ube Chiffon": Decimal("3800.00"),
-            },
-        },
-    }
-}
-
-DEFAULT_ADDON_PRICES = {
-    "candle_single": Decimal("50.00"),
-    "candle_number": Decimal("100.00"),
-    "chocolate_small": Decimal("150.00"),
-    "chocolate_medium": Decimal("200.00"),
-    "chocolate_large": Decimal("250.00"),
-    "balls_small": Decimal("75.00"),
-    "balls_medium": Decimal("100.00"),
-    "balls_large": Decimal("150.00"),
-    "cherry_small": Decimal("40.00"),
-    "cherry_medium": Decimal("50.00"),
-    "cherry_large": Decimal("75.00"),
-    "nuts": Decimal("75.00"),
-    "sprinkles": Decimal("50.00"),
-}
-
-def get_default_custom_cake_price(*, shape="round", tier, size, flavor):
-    shape_config = DEFAULT_CUSTOM_CAKE_PRICES.get(shape, DEFAULT_CUSTOM_CAKE_PRICES["round"])
-    tier_config = shape_config.get(tier)
-    if not tier_config or size not in tier_config["sizes"]:
-        raise CustomCakePricing.DoesNotExist
-
-    try:
-        return tier_config["prices"][flavor]
-    except KeyError:
-        raise CustomCakePricing.DoesNotExist
-
-def calculate_custom_cake_price(*, shape="round", tier, size, flavor, has_candle=False, candle_mode="gold",
-                                single_candle=None, number_candle=None, include_candle_prices=False,
-                                has_chocolate=False, chocolate_size="medium", chocolate_sizes=None,
-                                has_balls=False, balls_size="medium",
-                                has_nuts=False,
-                                has_cherry=False, cherry_size="medium", cherry_count=1,
-                                has_sprinkles=False, selected_decorations=None):
-    try:
-        base_price = CustomCakePricing.objects.get(
-            shape=shape,
-            tier=tier,
-            size=size,
-            flavor=flavor,
-        ).price
-    except CustomCakePricing.DoesNotExist:
-        base_price = get_default_custom_cake_price(
-            shape=shape,
-            tier=tier,
-            size=size,
-            flavor=flavor,
-        )
-
-    selected_addons = []
-    # Older designs stored one candle mode instead of independent switches.
-    if single_candle is None and number_candle is None:
-        single_candle = has_candle and candle_mode != "number"
-        number_candle = has_candle and candle_mode == "number"
-    if single_candle:
-        selected_addons.append("candle_single")
-    if number_candle:
-        selected_addons.append("candle_number")
-    if has_chocolate:
-        selected_addons.extend(
-            f"chocolate_{piece_size}"
-            for piece_size in (chocolate_sizes or [chocolate_size])[:3]
-        )
-    if has_balls:
-        selected_addons.append(f"balls_{balls_size}")
-    if has_nuts:
-        selected_addons.append("nuts")
-    if has_cherry:
-        selected_addons.append(f"cherry_{cherry_size}")
-    if has_sprinkles:
-        selected_addons.append("sprinkles")
-    for decoration_key in (selected_decorations or []):
-        if decoration_key and decoration_key not in ("candle_single", "candle_number"):
-            selected_addons.append(decoration_key)
-
-    configured_addon_prices = dict(
-        AddonPricing.objects
-        .filter(key__in=selected_addons, active=True)
-        .values_list("key", "price")
-    )
-
-    def addon_price(key):
-        return configured_addon_prices.get(key, DEFAULT_ADDON_PRICES.get(key, Decimal("0.00")))
-
-    addon_total = sum(
-        addon_price(key)
-        * (max(1, int(cherry_count)) if "cherry" in key else 1)
-        for key in selected_addons
-    )
-
-    total = base_price + addon_total
-    if include_candle_prices:
-        return total, {key: str(addon_price(key)) for key in ("candle_single", "candle_number") if key in selected_addons}
-    return total
 
 # USER
 class UserProfile(models.Model):
@@ -383,6 +219,7 @@ class CakeCustomization(models.Model):
     SHAPE_CHOICES = [
         ("round", "Round"),
         ("rectangle", "Rectangle"),
+        ("heart", "Heart"),
     ]
 
     FLAVOR_CHOICES = [

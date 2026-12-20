@@ -26,14 +26,16 @@ const providerCode = await compile("../src/contexts/Customization.jsx", [
 const React = { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }) };
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-function createBuilder(initialState) {
+function createBuilder(initialState, fetch) {
+    const requests = [];
     const slots = [];
     let cursor = 0;
     const exports = runInNewContext(providerCode, {
         CAKE_TEXTURES,
         React, DEFAULT_CAKE_MESSAGE_LAYOUT, normalizeCakeMessage, normalizeCakeMessageLayout, DEFAULT_CHOCOLATE_LAYOUT, hydrateChocolateLayouts, resizeChocolateLayouts, updateChocolateRotation,
         createContext: () => ({ Provider: "Provider" }),
-        useEffect() {},
+        fetch, AbortController, setTimeout(fn) { requests.push(fn()); },
+        useEffect(effect) { if (fetch) effect(); },
         useState(initial) {
             const index = cursor++;
             if (!(index in slots)) slots[index] = typeof initial === "function" ? initial() : initial;
@@ -45,10 +47,10 @@ function createBuilder(initialState) {
         return exports.CustomizationProvider({ initialState }).props.value;
     };
     const select = (index) => { render().setSelectedTierIndex(index); return render(); };
-    return { ...exports, render, select };
+    return { ...exports, render, select, settle: () => Promise.all(requests) };
 }
 
-test("each enabled candle contributes one line and one charge, including after reload", () => {
+test("each enabled candle contributes one line and one charge, including after reload", async () => {
     const builder = createBuilder();
     builder.render().setCandleNumber(37);
     const single = { key: "candle_single", label: "Single Candle", quantity: 1, amount: 50 };
@@ -57,11 +59,19 @@ test("each enabled candle contributes one line and one charge, including after r
         builder.render().setSingleCandle(expected.includes(single));
         builder.render().setNumberCandle(expected.includes(number));
         assert.deepEqual(candleSummary(saveDesign(builder)).map(item => item.label), expected.map(item => item.label));
-        for (const state of [builder.render(), createBuilder(saveDesign(builder)).render()]) {
-            const { base, items } = state.getPriceBreakdown();
-            assert.deepEqual(plain(items), expected);
-            assert.equal(state.calculatePrice(), base + expected.reduce((sum, item) => sum + item.amount, 0));
-        }
+        const base = 900;
+        const restored = createBuilder(saveDesign(builder), async (_, options) => {
+            if (!options) return { ok: true, json: () => ({}) };
+            const { topping_layout, candle_number } = JSON.parse(options.body);
+            assert.equal(candle_number, 37);
+            const lines = [topping_layout.candle.enabled && single, topping_layout.numberCandle.enabled && number].filter(Boolean);
+            return { ok: true, json: () => ({ items: lines, total: base + lines.reduce((sum, item) => sum + item.amount, 0) }) };
+        });
+        restored.render();
+        await restored.settle();
+        const state = restored.render();
+        assert.deepEqual(plain(state.getPriceBreakdown().items), expected);
+        assert.equal(state.calculatePrice(), base + expected.reduce((sum, item) => sum + item.amount, 0));
     }
 });
 
@@ -192,6 +202,30 @@ function saveDesign(builder) {
         previewImage: "data:image/png;base64,Y2FrZQ==",
     });
 }
+
+test("rectangle restores and saves front even after a stale side edit, keeping theme and marker tier", () => {
+    const builder = createBuilder({ shape: "rectangle", topping_layout: {
+        inscription: { surface: "side", face: "back" },
+        _design: { theme: "wedding", style: "wafer_paper" },
+    } });
+    assert.equal(builder.render().inscriptionLayout.face, "front");
+    builder.select(2);
+    builder.render().setForm(1);
+    builder.render().setInscriptionLayout({ face: "left", tier: 1, surface: "side" });
+    builder.render().setForm(2);
+    builder.render().setInscriptionLayout({ face: "right" });
+    const state = builder.render();
+    const previewImage = "data:image/webp;base64,Y2FrZQ==";
+    const design = createCakeCustomization(state, {
+        tier: builder.CAKE_SIZES[2], labels: builder.TIER_FLAVOR_LABELS[3], previewImage,
+        markers: new Map([["flower1", { tier: 1, wall: true, x: 0.5 }]]),
+    });
+    assert.equal(design.topping_layout.inscription.face, "front");
+    assert.equal(design.topping_layout.inscription.tier, 1);
+    assert.equal(design.topping_layout._preview.image, previewImage);
+    assert.deepEqual(design.topping_layout._decorations.placements.flower1, { tier: 1, wall: true });
+    assert.equal(createBuilder(design).render().cakeTheme, "wedding");
+});
 
 test("message position, text size and curve survive tier navigation and saved previews", () => {
     const builder = createBuilder();

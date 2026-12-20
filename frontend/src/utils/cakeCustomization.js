@@ -15,7 +15,7 @@ export function candleSummary(design) {
     return items;
 }
 
-export function createCakeCustomization(state, { tier, labels, previewImage }) {
+export function createCakeCustomization(state, { tier, labels, previewImage, markers }) {
     const layerFlavors = state.tierFlavorLabels.slice(0, labels.length);
     // Copy the complete design at submission time so later builder edits cannot
     // change the cart's saved cake or its per-layer material colors.
@@ -36,9 +36,11 @@ export function createCakeCustomization(state, { tier, labels, previewImage }) {
         candle_color: state.candleColor,
         topping_layout: {
             ...state.toppingLayout,
+            inscription: state.form === 2 ? { ...state.toppingLayout.inscription, face: "front" } : state.toppingLayout.inscription,
             _preview: { version: 1, image: previewImage },
             _design: {
                 version: 1,
+                theme: state.cakeTheme,
                 style: state.designStyle,
                 texture: state.cakeTexture.selectedTexture,
             },
@@ -47,6 +49,7 @@ export function createCakeCustomization(state, { tier, labels, previewImage }) {
                 selected: state.selectedDecorations,
                 active: state.activeDecoration,
                 transforms: state.decorationTransforms,
+                placements: markers && Object.fromEntries(Array.from(markers, ([id, { tier, wall }]) => [id, { tier, wall }])),
                 metals: state.decorationMetals,
                 butterfly_colors: state.butterflyColors,
             },

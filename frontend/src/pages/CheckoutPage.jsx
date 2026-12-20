@@ -1,5 +1,6 @@
 // src/pages/CheckoutPage.jsx
 import { useState, useEffect, useRef, useCallback } from "react";
+import CustomCakeDetails, { CakeThumbnail } from "../components/CustomCakeDetails";
 import { useCart } from "../context/CartContext";
 import { authFetch } from "../utils/auth";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -41,7 +42,7 @@ function CheckoutPage() {
     const uploadOrderId = searchParams.get("upload_order_id");
     const isUploadedCake = !!uploadOrderId;
     const { cartItemId, error: selectionError } = getCheckoutSelection(searchParams, location.state);
-    const { clearCart, fetchCart } = useCart();
+    const { cartItems, clearCart, fetchCart } = useCart();
     const [useProfileAddress, setUseProfileAddress] = useState(true);
     const [profileAddress, setProfileAddress] = useState({
         street: "",
@@ -393,6 +394,15 @@ function CheckoutPage() {
                         <h1 className="text-3xl font-black text-[#844414] tracking-tight">Finalize Your Order</h1>
                         <div className="w-12 h-1 bg-[#d67b27] mx-auto rounded-full mt-3" />
                     </header>
+
+                    {!isUploadedCake && cartItems.filter(item => item.is_custom_cake && (!cartItemId || item.id === cartItemId)).map(item =>
+                        <section key={item.id} className="flex flex-wrap items-start gap-4">
+                            <CakeThumbnail design={item.customization_detail} />
+                            <div className="min-w-48 flex-1">
+                                <h2 className="font-bold text-[#844414]">{item.quantity} × {item.item_name} · ₱{(item.quantity * item.item_unit_price).toFixed(2)}</h2>
+                                <CustomCakeDetails design={item.customization_detail} quantity={item.quantity} />
+                            </div>
+                        </section>)}
 
                     {/* Delivery Address Section */}
                     <section className="space-y-4">

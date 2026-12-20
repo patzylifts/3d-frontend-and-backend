@@ -1,40 +1,6 @@
 import { useEffect, useId, useRef } from "react";
-import { Cake, Cherry, Cookie, Flame, Flower2, MessageSquare, Palette, Ruler, Sparkles, Wheat, X } from "lucide-react";
-import { defaultCakeColor, roseLabels } from "../../contexts/Customization";
-import { candleSummary } from "../../utils/cakeCustomization";
-
-const MESSAGE_COLORS = {
-    "#EF4444": "Red", "#FACC15": "Yellow", "#22C55E": "Green",
-    "#3B82F6": "Blue", "#FFFFFF": "White", "#000000": "Black",
-};
-
-const ICING_COLORS = {
-    "#3B1F18": "Chocolate", "#FFF7EA": "Vanilla Cream", "#F7A8C8": "Pink",
-    "#B980F0": "Ube", "#AEE8D5": "Mint", "#F3C96B": "Caramel",
-};
-
-function ColorSwatch({ color, label }) {
-    return (
-        <span
-            role="img"
-            aria-label={`${label}: ${color}`}
-            title={color}
-            className="inline-block h-5 w-5 shrink-0 rounded-full border border-stone-300 shadow-sm"
-            style={{ backgroundColor: color }}
-        />
-    );
-}
-
-function SpecificationRow({ Icon, label, children, divider = false }) {
-    return (
-        <div className={`flex items-start justify-between gap-4 py-1.5 ${divider ? "border-b border-dashed border-stone-200/60" : ""}`}>
-            <dt className="flex shrink-0 items-center gap-1 font-medium text-stone-400">
-                <Icon aria-hidden="true" className="h-[18px] w-[18px]" /> {label}
-            </dt>
-            <dd className="min-w-0 break-words text-right font-medium text-stone-700">{children}</dd>
-        </div>
-    );
-}
+import { X } from "lucide-react";
+import CustomCakeDetails from "../CustomCakeDetails";
 
 export default function OrderItemDetailsModal({ item, onClose }) {
     const dialogRef = useRef(null);
@@ -57,19 +23,6 @@ export default function OrderItemDetailsModal({ item, onClose }) {
     if (!item) return null;
 
     const details = item.customization || {};
-    const message = details.inscription_text || details.message || "";
-    const messageColor = details.inscription_color || "#EF4444";
-    const messageColorName = MESSAGE_COLORS[messageColor.toUpperCase()] || "Custom";
-    const icingColorName = ICING_COLORS[details.icing_color?.toUpperCase()] || "Custom";
-    const tierFlavors = Object.entries(details.tier_flavors || {});
-    const addons = [
-        ["chocolate", "Chocolate", Cookie],
-        ["balls", "Balls", Sparkles], ["nuts", "Nuts", Wheat],
-        ["cherry", "Cherry", Cherry], ["sprinkles", "Sprinkles", Sparkles],
-    ].filter(([key]) => details[`has_${key}`]);
-    addons.unshift(...candleSummary(details).map(({ key, label, color }) => [key, `${label} (${color})`, Flame]));
-    for (const label of roseLabels(details.topping_layout)) addons.push([label, label, Flower2]);
-
     return (
         <dialog
             ref={dialogRef}
@@ -95,91 +48,7 @@ export default function OrderItemDetailsModal({ item, onClose }) {
                 </h2>
                 <p className="mt-2 text-xl font-medium text-[#d67b27]">₱{Number(item.price || 0).toFixed(2)}</p>
 
-                <div className="mt-4 space-y-2 rounded-2xl border border-[#fdf0dc] bg-[#fffbf4] p-4 text-[15px] text-stone-600">
-                    <dl>
-                        <SpecificationRow Icon={Ruler} label="Tier & Size" divider>
-                            {[details.tier, details.size].filter(Boolean).join(" — ") || "Not specified"}
-                        </SpecificationRow>
-                        <SpecificationRow Icon={Cake} label="Cake Base Shape" divider>
-                            <span className="capitalize">{details.shape || "Not specified"}</span>
-                        </SpecificationRow>
-                        <SpecificationRow Icon={Cake} label="Flavor" divider>
-                            <span className="text-[#844414]">{tierFlavors[0]?.[1] || details.flavor || "Not specified"}</span>
-                        </SpecificationRow>
-                    </dl>
-
-                    {tierFlavors.length > 0 && (
-                        <div>
-                            <p className="font-medium text-stone-400">Tier Flavor Layout</p>
-                            <div className="mt-1 flex flex-wrap gap-1.5">
-                                {tierFlavors.map(([tier, flavor]) => (
-                                    <span key={tier} className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">{tier}: {flavor}</span>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    <dl>
-                        <SpecificationRow Icon={Palette} label="Icing Color">
-                            {details.icing_color ? (
-                                <span className="flex items-center justify-end gap-2">
-                                    <ColorSwatch color={details.icing_color} label={`Icing color ${icingColorName}`} /> {icingColorName}
-                                </span>
-                            ) : "Not specified"}
-                        </SpecificationRow>
-                        <SpecificationRow Icon={Palette} label="Cake Color">
-                            {tierFlavors.length > 0 ? (
-                                <span className="flex flex-col items-end gap-1">
-                                    {tierFlavors.map(([tier, flavor], index) => {
-                                        const color = flavor === "Ube Chiffon" ? defaultCakeColor[flavor]
-                                            : details.topping_layout?._tierColors
-                                                ? details.topping_layout._tierColors.tiers?.[index]?.cakeColorOverride ?? defaultCakeColor[flavor] ?? details.cake_color
-                                                : details.cake_color;
-                                        return (
-                                            <span key={tier} className="flex items-center gap-2">
-                                                {tier}
-                                                <ColorSwatch color={color} label={`${tier} cake color`} />
-                                            </span>
-                                        );
-                                    })}
-                                </span>
-                            ) : details.cake_color ? <ColorSwatch color={details.cake_color} label="Base color" /> : "Not specified"}
-                        </SpecificationRow>
-                    </dl>
-
-                    <div className="rounded-xl border border-amber-100 bg-amber-50 p-2.5 text-stone-700">
-                        <p className="inline-flex items-center gap-1 font-bold text-amber-800">
-                            <MessageSquare aria-hidden="true" className="h-[18px] w-[18px]" /> Cake Message:
-                        </p>
-                        <p className={`whitespace-pre-wrap break-words italic ${message ? "" : "text-stone-400"}`}>
-                            {message ? `"${message}"` : "No message"}
-                        </p>
-                        <p className="mt-1 text-sm text-stone-500">Font: {details.text_font || "Default"}</p>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-stone-500">
-                            Message color:
-                            <ColorSwatch color={messageColor} label={`Message color ${messageColorName}`} />
-                            {messageColorName}
-                        </div>
-                    </div>
-
-                    <div className="border-t border-stone-200/60 pt-2">
-                        <p className="flex items-center gap-1 font-medium text-stone-400">
-                            <Sparkles aria-hidden="true" className="h-[18px] w-[18px]" /> Decorations
-                        </p>
-                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                            {addons.length ? addons.map(([key, label, Icon]) => {
-                                const layout = details.topping_layout?.[key];
-                                const count = Array.isArray(layout) ? layout.length : 1;
-                                const description = count > 1 ? ` × ${count}` : "";
-                                return (
-                                    <span key={key} className="flex items-center gap-1 rounded-md border border-stone-200 bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700">
-                                        <Icon aria-hidden="true" className="h-3.5 w-3.5" /> {label}{description}
-                                    </span>
-                                );
-                            }) : <span className="italic text-stone-400">None</span>}
-                        </div>
-                    </div>
-                </div>
+                <CustomCakeDetails design={details} quantity={item.quantity} />
             </div>
         </dialog>
     );

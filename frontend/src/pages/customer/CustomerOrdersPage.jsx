@@ -2,8 +2,9 @@ import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { authFetch } from "../../utils/auth";
 import { getOrderStatusLabel } from "../../utils/orderStatus";
-import { roseLabels } from "../../contexts/Customization";
+import { roseLabels, TIER_FLAVOR_LABELS } from "../../contexts/Customization";
 import { candleSummary } from "../../utils/cakeCustomization";
+import { getCakePreviewImage } from "../../utils/cakePreviewSnapshot";
 import { CustomCakeModal } from "../../components/admin/CustomCakeModal";
 import spcLogo from "../../assets/images/spc.png";
 import "../../styles/order-invoice.css";
@@ -50,6 +51,11 @@ const formatTotal = (value) =>
         maximumFractionDigits: 2,
     })}`;
 
+function orderedFlavors(flavors = {}) {
+    const labels = TIER_FLAVOR_LABELS[Object.keys(flavors || {}).length];
+    return labels?.every(label => flavors[label]) ? labels.map(label => [label, flavors[label]]) : Object.entries(flavors || {});
+}
+
 function OrderItemsList({ items = [], orderId, onItemClick }) {
     if (!items || items.length === 0) {
         return <p className="text-xs text-stone-500 italic">No items listed for this order</p>;
@@ -59,6 +65,7 @@ function OrderItemsList({ items = [], orderId, onItemClick }) {
         <div className="space-y-3">
             {items.map((item, idx) => {
                 const cust = item.customization || {};
+                const preview = getCakePreviewImage(cust);
                 const isCustom = !!item.customization;
                 const has3DModel = isCustom && (cust.shape || cust.tiers || cust.flavor);
                 const hasUploadedPhoto = isCustom && (cust.uploaded_cake || cust.reference_photo || (cust.images && cust.images.length > 0));
@@ -73,7 +80,7 @@ function OrderItemsList({ items = [], orderId, onItemClick }) {
                         <div className="flex items-center gap-3.5 min-w-0">
                             {/* Thumbnail / Icon Container */}
                             <div className="w-12 h-12 rounded-xl bg-[#FAF5EB] border border-[#F3E5D0] group-hover:border-[#E6CCA2] group-hover:bg-[#FFF8EF] flex items-center justify-center shrink-0 transition-colors">
-                                {cust.shape === "Round" || cust.shape === "round" ? (
+                                {preview ? <img src={preview} alt="" className="size-full rounded-xl object-contain" /> : cust.shape === "Round" || cust.shape === "round" ? (
                                     <Cake className="w-6 h-6 text-[#C05A11]" />
                                 ) : cust.shape === "Heart" || cust.shape === "heart" ? (
                                     <Heart className="w-6 h-6 text-[#C05A11]" />
@@ -106,7 +113,7 @@ function OrderItemsList({ items = [], orderId, onItemClick }) {
                                             {cust.shape}
                                         </span>
                                     )}
-                                    {Object.keys(cust.tier_flavors || {}).length ? Object.entries(cust.tier_flavors).map(([tier, flavor]) => (
+                                    {Object.keys(cust.tier_flavors || {}).length ? orderedFlavors(cust.tier_flavors).map(([tier, flavor]) => (
                                         <span key={tier} className="bg-[#FAF5EB] px-2.5 py-0.5 rounded-lg font-semibold border border-[#F3E5D0]">
                                             {tier}: {flavor}
                                         </span>
@@ -150,9 +157,9 @@ function OrderItemsList({ items = [], orderId, onItemClick }) {
                             <span className="text-sm sm:text-base font-black text-[#844414]">
                                 {formatTotal(item.price || item.subtotal || 0)}
                             </span>
-                            <span className="mt-1 text-[11px] font-bold text-[#C05A11] group-hover:underline flex items-center gap-1">
-                                <span>View Cake</span> <span>→</span>
-                            </span>
+                            <button type="button" className="mt-1 text-[11px] font-bold text-[#C05A11] group-hover:underline flex items-center gap-1">
+                                <span>{has3DModel ? "View 3D" : "View Cake"}</span> <span>→</span>
+                            </button>
                         </div>
                     </div>
                 );
@@ -222,7 +229,7 @@ export function InvoiceModal({ order, onClose }) {
                             <tbody>
                                 {items.map((item, idx) => {
                                     const customization = item.customization;
-                                    const flavors = Object.entries(customization?.tier_flavors || {}).map(([tier, flavor]) => `${tier}: ${flavor}`).join(" • ");
+                                    const flavors = orderedFlavors(customization?.tier_flavors).map(([tier, flavor]) => `${tier}: ${flavor}`).join(" • ");
                                     const details = customization && [customization.shape, flavors || customization.flavor, customization.size, ...candleSummary(customization).map(c => c.label), ...roseLabels(customization.topping_layout)].filter(Boolean).join(" • ");
                                     return (
                                         <tr key={item.id || idx}>
