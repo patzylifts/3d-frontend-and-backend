@@ -151,6 +151,7 @@ export const DECORATION_OPTIONS = [
     { id: "oreo", label: "Oreo Cookie", themeGroup: "All Themes", max: 5 },
     { id: "flower1", label: "Rose 1", themeGroup: "All Themes", max: 5 },
     { id: "flower2", label: "Rose 2", themeGroup: "All Themes", max: 5 },
+    { id: "floral", label: "Floral", themeGroup: "All Themes" },
     { id: "butterfly", label: "Butterfly", themeGroup: "All Themes", max: 5 },
     { id: "ball1", label: "Gold Ball", themeGroup: "All Themes", max: 5 },
 ];
@@ -452,6 +453,31 @@ export const CustomizationProvider = (props) => {
         return metals;
     });
     const [loadingDecorations, setLoadingDecorations] = useState([]);
+    const [pendingPlacement, setPendingPlacement] = useState(null);
+    const [blockedSide, setBlockedSide] = useState(null);
+    const floralSide = decorationTransforms.floral?.side === "Left" ? "Left" : "Right";
+    const requestPlacement = (asset, commit, start = 0, count = 1, side = floralSide) => {
+        if (pendingPlacement) return;
+        if (asset === "nuts" || asset === "sprinkles" || count <= start) return commit();
+        const layouts = asset === "chocolate" ? resizeChocolateLayouts(chocolateLayouts, start ? count : chocolateLayouts.length)
+            : asset === "cherry" ? resizedCherries(start ? count : cherryLayouts.length)
+            : asset === "balls" ? BALL_IDS.slice(0, start ? count : ballIds.length).map(id => toppingLayout[id] || DEFAULT_TOPPING_LAYOUT.balls)
+            : null;
+        const pieces = Array.from({ length: layouts?.length ?? count }, (_, i) => ({
+            id: i || asset === "chocolate" || asset === "cherry" ? `${asset}-${i}` : asset,
+            layout: layouts?.[i] ?? (asset === "numberCandle" || asset === "candle" ? toppingLayout[asset] : undefined),
+        })).slice(start);
+        setPendingPlacement({ asset, pieces, side, commit });
+    };
+    const finishPlacement = (fits, failed = false) => {
+        setPendingPlacement(null);
+        if (pendingPlacement.asset === "floral") setBlockedSide(fits ? null : pendingPlacement.side);
+        if (fits && !failed) pendingPlacement.commit();
+    };
+    const chooseFloralSide = side => requestPlacement("floral", () => {
+        setDecorationTransform("floral", { side });
+        if (!selectedDecorations.includes("floral")) setSelectedDecoration("floral");
+    }, 0, 1, side);
     const [butterflyColors, setButterflyColors] = useState(() => {
         const saved = initialState?.topping_layout?._decorations;
         const colors = saved?.butterfly_colors ?? { butterfly: saved?.butterfly_color };
@@ -742,16 +768,16 @@ export const CustomizationProvider = (props) => {
         setChocolateLayouts((prev) => updateChocolateRotation(prev, index, axis, value));
     };
 
-    const setCherryCount = (count) => {
-        const nextCount = Math.max(1, Math.min(12, Number(count) || 1));
-        setCherry(true);
-        setCherryLayouts((prev) => Array.from({ length: nextCount }, (_, index) => (
-            prev[index] || {
+    const resizedCherries = count => Array.from({ length: Math.max(1, Math.min(12, Number(count) || 1)) }, (_, index) => (
+            cherryLayouts[index] || {
                 ...DEFAULT_TOPPING_LAYOUT.cherry,
                 x: 35 + ((index * 17) % 35),
                 y: 35 + ((index * 23) % 30),
             }
-        )));
+        ));
+    const setCherryCount = (count) => {
+        setCherry(true);
+        setCherryLayouts(resizedCherries(count));
     };
 
     const setTierLayerFlavor = (layerIdx, newFlavor) => {
@@ -1015,6 +1041,7 @@ export const CustomizationProvider = (props) => {
                 selectedDecoration,
                 setSelectedDecoration,
                 selectedDecorations,
+                pendingPlacement, requestPlacement, finishPlacement, floralSide, chooseFloralSide, blockedSide,
                 strawberryCream,
                 setDecorationCount,
                 butterflyColors,

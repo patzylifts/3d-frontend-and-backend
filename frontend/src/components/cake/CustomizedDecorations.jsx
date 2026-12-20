@@ -9,13 +9,13 @@ import { useToppingDragMarker, useToppingDragStore } from "../ToppingDragControl
 const codes = {
     birthday_topper1: "BT1", birthday_topper2: "BT2", wedding_topper: "WT", happy_anniv_topper: "AT",
     love_topper: "LT", congrats_topper: "CT", figurine: "F", ginko_leaf: "GL", cute_flower: "WF",
-    heart_topper: "HT", star_topper: "ST",
+    heart_topper: "HT", star_topper: "ST", floral: "FL",
     giftbox: "G", mini_liquor: "L", hershey_kisses: "K", ribbon: "BR", oreo: "OR-", flower1: "R1-",
     flower2: "R2-", butterfly: "BF", ball1: "GB", chocolate: "C", cherry: "CH", balls: "B", candle: "SC", numberCandle: "NC",
 };
 const typeColors = {
     ginko_leaf: "#D4AF37", cute_flower: "#FFFFFF", mini_liquor: "#946239", hershey_kisses: "#693724",
-    ribbon: "#DC1924", oreo: "#301F1B", ball1: "#D4AF37",
+    ribbon: "#DC1924", oreo: "#301F1B", ball1: "#D4AF37", floral: "#9E5B74",
 };
 const metals = { gold: "#D4AF37", silver: "#C0C0C0" };
 const inputStyle = "h-10 w-14 rounded-lg border border-[#E6CCA2] bg-[#FFFDF9] text-center text-sm font-bold";
@@ -59,7 +59,14 @@ function mapLabels(pieces, positions) {
 }
 
 function Marker({ piece, x, y, active, select }) {
-    const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: piece.id });
+    const locked = piece.id === "floral";
+    const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: piece.id, disabled: locked });
+    if (locked) return <button type="button" aria-pressed={active} onClick={() => select(piece.id)}
+        className={`absolute z-10 grid -translate-y-1/2 cursor-pointer justify-items-center rounded-lg bg-white/95 p-1 text-[10px] shadow-sm ${focus}`}
+        style={{ [x < 50 ? "left" : "right"]: "-6%", top: y + "%" }}>
+        <Badge piece={piece} />
+        {piece.summary}
+    </button>;
     return <button ref={setNodeRef} type="button" {...attributes} {...listeners}
         aria-label={`Move ${piece.label}, ${piece.code}`} aria-pressed={active}
         onClick={() => select(piece.id)}
@@ -78,7 +85,7 @@ function PlacementMap({ pieces, onSelectPiece }) {
     const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
         useSensor(TouchSensor, { activationConstraint: { delay: 100, tolerance: 8 } }), useSensor(KeyboardSensor));
     const positions = useSyncExternalStore(store.subscribe, store.getPositions, store.getPositions);
-    const labels = mapLabels(pieces, positions);
+    const labels = mapLabels([...pieces].sort((a, b) => Number(b.id === "floral") - Number(a.id === "floral")), positions);
     const rings = labels[0]?.point.rings || [];
     function move({ active, delta }) {
         if (!start.current || !board.current) return;
@@ -197,7 +204,7 @@ function pieceInfo(state, group, id, index) {
         : asset === "butterfly" ? BUTTERFLY_COLORS[state.butterflyColors[id] || "red"]
         : metals[metal] || typeColors[asset] || group.color;
     const colorName = palette ? Object.keys(palette).find(name => palette[name] === color) : metal;
-    const summary = [size, colorName, asset === "numberCandle" && "#" + state.candleNumber]
+    const summary = asset === "floral" ? `Locked · ${state.floralSide}` : [size, colorName, asset === "numberCandle" && "#" + state.candleNumber]
         .filter(Boolean).join(" · ") || "Fixed size";
     return { id, asset, index, sizes, size, palette, color, metal, summary, layout,
         code: codes[asset] + (max ? String(index + 1) : ""),
@@ -295,11 +302,11 @@ function PieceRow({ piece }) {
 
 function SinglePieceCard({ group, piece, expanded, onToggle }) {
     const { asset, label, max, change } = group;
-    const { activeDecoration } = useCustomization();
+    const { activeDecoration, floralSide, chooseFloralSide } = useCustomization();
     const marker = useToppingDragMarker(piece.id);
     const selected = activeDecoration === piece.id;
     const adjustable = !!(piece.sizes || piece.palette || piece.metal || asset === "oreo");
-    const location = marker ? tierLabel(marker.tier, marker.rings.length) + (marker.wall ? " wall" : "") : "Loading";
+    const location = asset === "floral" ? "All tiers" : marker ? tierLabel(marker.tier, marker.rings.length) + (marker.wall ? " wall" : "") : "Loading";
     return <section data-decoration-card={asset} data-decoration-piece={piece.id} aria-label={label}
         className={`scroll-mt-16 scroll-mb-24 lg:scroll-mt-24 lg:scroll-mb-6 min-w-0 rounded-xl border transition-colors ${selected ? "border-[#C05A11] bg-[#FFF8EE]" : "border-[#E6CCA2] bg-white"}`}>
         <button type="button" aria-expanded={expanded} onClick={onToggle}
@@ -320,7 +327,9 @@ function SinglePieceCard({ group, piece, expanded, onToggle }) {
                 <span className="text-xs font-semibold text-[#6E473B]">Count (max {max})</span>
                 <QuantityInput asset={asset} label={label} value={group.ids.length} max={max} onChange={change} />
             </div>}
-            {adjustable ? <PieceControls piece={piece} tier={marker?.tier} />
+            {asset === "floral" ? <Choices label="Floral placement" options={["Left", "Right"]}
+                selected={floralSide} change={side => { if (side !== floralSide) chooseFloralSide(side); }} />
+                : adjustable ? <PieceControls piece={piece} tier={marker?.tier} />
                 : !max && <p className="font-normal text-[#7E574C]">Drag this piece on the cake or placement map to move it.</p>}
         </div>}
     </section>;

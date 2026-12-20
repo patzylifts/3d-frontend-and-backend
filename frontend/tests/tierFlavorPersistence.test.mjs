@@ -65,6 +65,23 @@ test("each enabled candle contributes one line and one charge, including after r
     }
 });
 
+test("blocked additions and Floral side changes leave the saved arrangement intact", () => {
+    const b = createBuilder();
+    b.render().chooseFloralSide("Left");
+    assert.deepEqual(plain(b.render().selectedDecorations), []);
+    b.render().finishPlacement(true);
+    assert.equal(b.render().floralSide, "Left");
+    b.render().setSelectedDecoration("giftbox");
+    const before = plain(saveDesign(b).topping_layout._decorations);
+    b.render().chooseFloralSide("Right");
+    b.render().finishPlacement(false);
+    b.render().requestPlacement("giftbox", () => b.render().setDecorationCount("giftbox", 5), 1, 5);
+    assert.equal(b.render().pendingPlacement.pieces.length, 4);
+    b.render().finishPlacement(false);
+    assert.deepEqual(plain(saveDesign(b).topping_layout._decorations), before);
+    assert.equal(createBuilder(saveDesign(b)).render().floralSide, "Left");
+});
+
 test("Oreo keeps five independent poses and figurine ignores stale colors", () => {
     const b = createBuilder({ cake_theme: "wedding", topping_layout: { _decorations: {
         selected: ["figurine", "oreo"], metals: { figurine: "gold" },

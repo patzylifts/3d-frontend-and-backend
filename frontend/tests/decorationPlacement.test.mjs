@@ -6,6 +6,7 @@ import { transformWithOxc } from "vite";
 import * as THREE from "three";
 import { Box3, BoxGeometry, CylinderGeometry, Euler, Group, Matrix4, Mesh, PerspectiveCamera, Quaternion, Vector3 } from "three";
 import { createDecorationPlacement } from "../src/utils/decorationPlacement.js";
+import { buildFloral } from "../src/components/cake/floral.js";
 import { readSurface } from "../src/utils/toppingDragController.js";
 import { getTransformedToppingBox } from "../src/utils/toppingDragPlacement.js";
 
@@ -76,6 +77,57 @@ function setup(round, count) {
 }
 
 for (const round of [true, false]) {
+    test(`Floral follows every ledge and stays locked, round=${round}`, () => {
+        for (const count of [1, 2, 3, 4]) {
+            const { group, placement, markers } = setup(round, count);
+            const surface = readSurface(group.children[0], group, round, count);
+            for (const side of ["Left", "Right"]) {
+                const floral = buildFloral(surface, group, side, "wafer_paper");
+                assert.ok(floral.group.children.every(mesh => mesh.isInstancedMesh && mesh.raycast() === null));
+                assert.equal(floral.boxes.length, floral.group.children.reduce((n, mesh) => n + mesh.count, 0));
+                const roses = floral.boxes.slice(0, floral.group.children[0].count);
+                for (let y = 0; y < count; y++) {
+                    assert.ok(roses.some(b => Math.abs(b.min.y - y) < 1e-5));
+                }
+                placement.setFloral(floral.boxes, side);
+                assert.equal(markers.get("floral").x < 50, side === "Left");
+                assert.equal(placement.moveMarker("floral", 50, 50), false);
+                floral.group.dispose();
+            }
+        }
+    });
+
+    test(`preflight reserves a batch without moving neighbors, round=${round}`, () => {
+        const { placement, add, markers, customization } = setup(round, 3);
+        const original = add("candle", 0.2, 0.5, true).entry;
+        const cap = new Box3(new Vector3(-1, 3.1, -1), new Vector3(1, 3.6, 1));
+        placement.setFloral([cap], "Right");
+        const saved = JSON.stringify(customization.decorationTransforms);
+        const candidate = (id, topOnly = false) => ({
+            id, topOnly, root: new Group(), bounds: new Box3(new Vector3(-0.07, 0, -0.06), new Vector3(0.07, 0.3, 0.06)),
+        });
+        assert.equal(placement.findAvailablePlacement([candidate("chocolate-0", true)]), false);
+        assert.equal(placement.findAvailablePlacement([candidate("giftbox"), candidate("chocolate-0", true)]), false);
+        assert.equal(placement.entries.size, 1);
+        assert.equal(placement.findAvailablePlacement([candidate("giftbox"), candidate("giftbox-1")]), true);
+        assert.equal(placement.entries.size, 1);
+        assert.equal(markers.size, 2);
+        assert.equal(JSON.stringify(customization.decorationTransforms), saved);
+        assert.equal(placement.canPlaceFloral([new Box3().setFromCenterAndSize(original.hit.point, new Vector3(1, 1, 1))]), false);
+        const tier = new Box3(new Vector3(-1.3, 1.98, -1.3), new Vector3(1.3, 2.5, 1.3));
+        placement.setFloral([cap, tier], "Right");
+        assert.ok(placement.findAvailablePlacement([candidate("giftbox")]));
+        const gift = add("giftbox", 0.14, 0.3).entry;
+        assert.ok(Math.abs(gift.hit.point.y - 1) < 0.001);
+        assert.equal(placement.beginGizmo("floral"), false);
+        placement.moveMarker("giftbox", 50, 50);
+        assert.ok(gift.hit.point.y > 2.9);
+        placement.end();
+        assert.ok(gift.hit.point.y < 1.1);
+        placement.setFloral([], null);
+        assert.ok(!markers.has("floral"));
+    });
+
     test(`rotated decorations keep their size across every ${round ? "round" : "rectangular"} ledge`, () => {
         const { add, placement } = setup(round, 4);
         for (const id of ["ginko_leaf", "cute_flower", "giftbox-2", "hershey_kisses-1", "ribbon", "oreo", "flower1", "ball1", "flower2", "butterfly"]) {

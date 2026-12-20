@@ -523,6 +523,13 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
         activeDecorationGroups.push(group);
     }
     const activeDecorationCount = activeDecorationGroups.length;
+    for (const group of activeDecorationGroups) {
+        const { asset, change, ids, max } = group;
+        if (change) group.change = value => {
+            const count = Math.min(max, Math.max(1, Math.trunc(Number(value)) || 1));
+            customization.requestPlacement(asset, () => change(count), ids.length, count);
+        };
+    }
     const priceBreakdown = getPriceBreakdown();
     const activeTier = CAKE_SIZES[selectedTierIndex] ?? CAKE_SIZES[0];
     const activeTierLabels = TIER_FLAVOR_LABELS[selectedTierIndex + 1] || TIER_FLAVOR_LABELS[1];
@@ -1093,12 +1100,12 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                             const icons = {
                                 ginko_leaf: Leaf, cute_flower: Flower2, giftbox: Gift, mini_liquor: Wine,
                                 hershey_kisses: Candy, ribbon: Ribbon, oreo: Cookie, flower1: Flower2,
-                                flower2: Flower2, butterfly: PiButterfly, ball1: Circle,
+                                flower2: Flower2, floral: Flower2, butterfly: PiButterfly, ball1: Circle,
                                 heart_topper: Heart, star_topper: Star, strawberry_cream: Dessert,
                             };
                             const groups = [
                                 ["Celebration Toppers", themeDecorations.map(({ id }) => id)],
-                                ["Flowers & Nature", ["flower1", "flower2", "cute_flower", "ginko_leaf", "butterfly"]],
+                                ["Flowers & Nature", ["flower1", "flower2", "cute_flower", "ginko_leaf", "butterfly", "floral"]],
                                 ["Accents & Decorations", ["candle", "numberCandle", "giftbox", "ribbon", "mini_liquor", "ball1", "balls", "heart_topper", "star_topper"]],
                                 ["Sweets & Toppings", ["chocolate", "hershey_kisses", "oreo", "cherry", "nuts", "sprinkles", "strawberry_cream"]],
                             ];
@@ -1106,7 +1113,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                             const renderToggle = ({ id, label, Icon, isOn, onClick, onPointerDown }) => {
                                 const statusBadge = (
                                     <span className={`inline-flex items-center justify-center shrink-0 whitespace-nowrap w-8 max-[420px]:w-7 h-5 rounded text-[10px] uppercase font-bold tracking-wider ${isOn ? "bg-[#C05A11] text-white" : "bg-[#E6CCA2] text-[#6E473B]"}`}>
-                                        {loadingDecorations.some(key => key.split("-")[0] === id)
+                                        {customization.pendingPlacement?.asset === id || loadingDecorations.some(key => key.split("-")[0] === id)
                                             ? <LoaderCircle className="w-3 h-3 animate-spin" aria-label="Loading" />
                                             : isOn ? "ON" : "OFF"}
                                     </span>
@@ -1120,6 +1127,7 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                             type="button"
                                             className={`flex flex-1 items-center justify-between gap-2 min-h-[48px] w-full min-w-0 px-3 py-2 max-[420px]:gap-1 max-[420px]:px-1.5 text-xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#853B0B] ${isOn ? "font-semibold hover:bg-[#C05A11]/5" : "font-medium hover:bg-[#FFFDF9]"}`}
                                             onPointerDown={onPointerDown}
+                                            disabled={!!customization.pendingPlacement}
                                             onClick={onClick}
                                             aria-pressed={isOn}
                                         >
@@ -1129,6 +1137,11 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                             </span>
                                             {statusBadge}
                                         </button>
+                                        {id === "floral" && !isOn && customization.blockedSide && <button type="button"
+                                            className="border-t border-[#ECD9B4] py-2 text-xs font-bold text-[#A84E0E]"
+                                            onClick={() => customization.chooseFloralSide(customization.blockedSide === "Right" ? "Left" : "Right")}>
+                                            Try {customization.blockedSide === "Right" ? "Left" : "Right"} side
+                                        </button>}
                                         {isOn && <button
                                             type="button"
                                             aria-label={`Customize ${label}${hasPlacementMarker(id) ? " / Map" : ""}`}
@@ -1148,8 +1161,9 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                 const isOn = (selectedDecorations || []).includes(id);
                                 cards.set(id, renderToggle({
                                     id, label, Icon, isOn,
-                                    onPointerDown: () => { if (!isOn) preloadCakeAsset(id); },
-                                    onClick: () => setSelectedDecoration(id),
+                                    onPointerDown: () => { if (!isOn && id !== "floral") preloadCakeAsset(id); },
+                                    onClick: () => isOn ? setSelectedDecoration(id)
+                                        : customization.requestPlacement(id, () => setSelectedDecoration(id)),
                                 }));
                             }
                             for (const { label, Icon, value, set, key = label.toLowerCase() } of [
@@ -1165,9 +1179,12 @@ function Configurator({ selectedTierIndex, setSelectedTierIndex, selectedSize, s
                                     id: key, label, Icon, isOn: value,
                                     onClick: () => {
                                         const id = key === "cherry" || key === "chocolate" ? `${key}-0` : key;
-                                        set(!value);
-                                        if (!value) setActiveDecoration(id);
-                                        else if (activeDecoration?.split("-")[0] === key) setActiveDecoration(null);
+                                        if (!value) return customization.requestPlacement(key, () => {
+                                            set(true);
+                                            setActiveDecoration(id);
+                                        });
+                                        set(false);
+                                        if (activeDecoration?.split("-")[0] === key) setActiveDecoration(null);
                                     },
                                 }));
                             }

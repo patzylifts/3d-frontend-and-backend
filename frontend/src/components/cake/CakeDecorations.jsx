@@ -9,7 +9,8 @@ import { getTransformedToppingBox } from "../../utils/toppingDragPlacement";
 import { createDecorationPlacement } from "../../utils/decorationPlacement";
 import { getChocolateQuaternion } from "../../utils/chocolateRotation";
 import { buildSurfaceScatter } from "../../utils/scatterPlacement";
-import { buildStrawberryFruit } from "./strawberryCream";
+import { buildStrawberryFruit, createCreamSurface } from "./strawberryCream";
+import { buildFloral } from "./floral";
 import { clearCakeAsset, useCakeAsset } from "./cakeAssets";
 
 const themeAssets = {
@@ -19,6 +20,8 @@ const themeAssets = {
 };
 const secondary = new Set(DECORATION_OPTIONS.map(({ id }) => id));
 const metalColors = { gold: "#E3A12B", silver: "#C0C0C0" };
+const noSpace = () => toast.warning("No space available for this topper", { toastId: "no-space-topper" });
+const staysOnTop = id => TOPPER_DECORATION_IDS.has(id) || id === "candle" || id.startsWith("chocolate-");
 
 export function useDecorationPlacement(options) {
     const { camera, gl, invalidate } = useThree();
@@ -29,10 +32,9 @@ export function useDecorationPlacement(options) {
         onResizeBlocked() {
             toast.warning("Move another decoration to make room for this size.", { toastId: "decoration-size" });
         },
-        onNoSpace(id) {
+        onNoSpace() {
             if (options.readOnlyToppings) return;
-            options.customization.removeDecoration(id);
-            toast.warning("Move or remove another decoration to make room.", { toastId: "decoration-space" });
+            noSpace();
         },
     };
     const controller = useMemo(() => createDecorationPlacement(() => current.current, store, invalidate), [store, invalidate]);
@@ -199,8 +201,8 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
     const butterflyColor = butterflyColors?.[id];
     const root = useRef();
     const width = Math.min(surface.maxX - surface.minX, surface.maxZ - surface.minZ);
-    const topOnly = TOPPER_DECORATION_IDS.has(id) || id === "candle";
-    const heartTopper = topOnly && surface.meshes.some((mesh) => mesh.userData.cakeBaseShape === "heart");
+    const topOnly = staysOnTop(id);
+    const heartTopper = topOnly && asset !== "chocolate" && surface.meshes.some((mesh) => mesh.userData.cakeBaseShape === "heart");
     const candleTiers = asset === "candle_number" && surface.round && surface.ledges?.tiers;
     const model = useMemo(() => buildModel(asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper, candleTiers),
         [asset, gltf, width, layout?.size, number, layout?.rotation, heartTopper, candleTiers]);
@@ -220,7 +222,7 @@ function Decoration({ id, asset, surface, placement, layout, quantity, number, m
         const wings = model.object.getObjectByName("butterfly_color");
         wings.material.color.set(BUTTERFLY_COLORS[butterflyColor] || BUTTERFLY_COLORS.red);
     }, [asset, model, butterflyColor]);
-    const metallic = asset !== "figurine" && (topOnly || asset === "candle_number");
+    const metallic = asset !== "figurine" && asset !== "chocolate" && (topOnly || asset === "candle_number");
     const material = useMemo(() => metallic ? new THREE.MeshStandardMaterial({
         metalness: 0.9, roughness: 0.3, envMapIntensity: 0.65,
     }) : null, [metallic]);
@@ -274,9 +276,66 @@ function SurfaceScatter({ id, surface, onSelect }) {
     return <group ref={root} name={id} dispose={null} onClick={onSelect} />;
 }
 
-export function CakeDecorations({ placement, surface, readOnly }) {
+function Floral({ arrangement, side, placement }) {
+    useLayoutEffect(() => {
+        placement.setFloral(arrangement.boxes, side);
+        return () => placement.setFloral([], null);
+    }, [arrangement, side, placement]);
+    return <primitive object={arrangement.group} dispose={null} />;
+}
+
+// Suspense loads the same cached GLB as Decoration, without adding a visible piece.
+function PlacementCheck({ surface, placement, asset, arrangement, gltf }) {
+    const { pendingPlacement, finishPlacement, candleNumber } = useCustomization();
+    const checked = useRef(null);
+    useLayoutEffect(() => {
+        if (checked.current === pendingPlacement) return;
+        checked.current = pendingPlacement;
+        let fits;
+        if (asset === "floral") {
+            fits = placement.canPlaceFloral(arrangement.boxes);
+        } else if (asset === "strawberry_cream") {
+            const top = createCreamSurface(surface);
+            fits = placement.canPlaceFruit(top.fruit);
+            top.cream.geometry.dispose();
+            top.cream.material.dispose();
+        } else {
+            const width = Math.min(surface.maxX - surface.minX, surface.maxZ - surface.minZ);
+            const heart = surface.meshes.some(m => m.userData.cakeBaseShape === "heart");
+            const candleTiers = asset === "candle_number" && surface.round && surface.ledges?.tiers;
+            const candidates = pendingPlacement.pieces.map(({ id, layout }) => {
+                const topOnly = staysOnTop(id);
+                const model = buildModel(asset, gltf, width, layout?.size, candleNumber, layout?.rotation,
+                    topOnly && asset !== "chocolate" && heart, candleTiers);
+                return { ...model, id, layout, topOnly, root: new THREE.Group().add(model.object) };
+            });
+            fits = placement.findAvailablePlacement(candidates);
+            candidates.forEach(model => model.materials.forEach(material => material.dispose()));
+        }
+        if (!fits) noSpace();
+        finishPlacement(fits);
+    }, [pendingPlacement, finishPlacement, surface, placement, arrangement, asset, candleNumber, gltf]);
+    return null;
+}
+
+function ModelCheck(props) {
+    const gltf = useCakeAsset(props.asset);
+    return <PlacementCheck {...props} gltf={gltf} />;
+}
+
+export function CakeDecorations({ placement, surface, readOnly, cakeGroupRef }) {
     const state = useCustomization();
     const { selectedDecorations, activeDecoration, cakeTheme, toppingLayout } = state;
+    const pending = !readOnly && state.pendingPlacement;
+    const asset = pending?.asset === "candle" ? "candle_single" : pending?.asset === "numberCandle" ? "candle_number" : pending?.asset;
+    const side = selectedDecorations.includes("floral") ? state.floralSide : null;
+    const previewSide = asset === "floral" ? pending.side : null;
+    const arrangement = useMemo(() => side && buildFloral(surface, cakeGroupRef.current, side, state.designStyle),
+        [surface, cakeGroupRef, side, state.designStyle]);
+    const preview = useMemo(() => previewSide && buildFloral(surface, cakeGroupRef.current, previewSide, state.designStyle),
+        [surface, cakeGroupRef, previewSide, state.designStyle]);
+    useEffect(() => () => arrangement?.group.dispose(), [arrangement]);
+    useEffect(() => () => preview?.group.dispose(), [preview]);
     const theme = themeAssets[cakeTheme] || themeAssets.birthday;
     const selectFixed = readOnly ? undefined : (event) => {
         if (event.delta > 4 || event.button !== 0) return;
@@ -285,7 +344,7 @@ export function CakeDecorations({ placement, surface, readOnly }) {
     };
 
     const copies = new Map();
-    const items = selectedDecorations.filter((id) => secondary.has(id) || theme.includes(id))
+    const items = selectedDecorations.filter((id) => id !== "floral" && (secondary.has(id) || theme.includes(id)))
         .map((asset) => {
             const index = copies.get(asset) || 0;
             copies.set(asset, index + 1);
@@ -309,6 +368,7 @@ export function CakeDecorations({ placement, surface, readOnly }) {
         if (state[id]) items.push({ id, asset: id, layout: toppingLayout[id] });
     }
     return <>
+        {arrangement && <Floral placement={placement} arrangement={arrangement} side={side} />}
         {items.map((item) => (
             <DecorationBoundary key={item.id + item.asset} asset={item.asset} onError={() => {
                 if (readOnly) return;
@@ -324,5 +384,15 @@ export function CakeDecorations({ placement, surface, readOnly }) {
                 </Suspense>
             </DecorationBoundary>
         ))}
+        {pending && <DecorationBoundary asset={asset} onError={() => {
+            state.finishPlacement(false, true);
+            toast.error("Couldn’t load the decoration. Select it again to retry.");
+        }}>
+            <Suspense fallback={null}>
+                {asset === "floral" || asset === "strawberry_cream"
+                    ? <PlacementCheck surface={surface} placement={placement} asset={asset} arrangement={preview} />
+                    : <ModelCheck surface={surface} placement={placement} asset={asset} />}
+            </Suspense>
+        </DecorationBoundary>}
     </>;
 }

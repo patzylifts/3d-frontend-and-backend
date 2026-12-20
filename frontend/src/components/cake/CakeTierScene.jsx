@@ -289,7 +289,7 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
             />
             {surface && cakeGroupRef.current && designStyle === "wafer_paper" && form !== 3 &&
                 <WaferPaper surface={surface} cakeGroupRef={cakeGroupRef} />}
-            {toppingSurface && <CakeDecorations placement={placement} surface={toppingSurface} readOnly={readOnlyToppings} />}
+            {toppingSurface && cakeGroupRef.current && <CakeDecorations placement={placement} surface={toppingSurface} readOnly={readOnlyToppings} cakeGroupRef={cakeGroupRef} />}
             {surface && <CakeInscription
                 selectedTierIndex={selectedTierIndex}
                 text={inscriptionText}
