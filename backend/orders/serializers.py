@@ -2,22 +2,8 @@
 from rest_framework import serializers
 from payments.serializers import PaymentSerializer
 from store.models import Order, OrderItem, Product
-from chat.models import Quotation
 from .models import ( OrderStatusHistory, OrderDeliveryChangeRequest )
-        
-class QuotationSerializer(serializers.ModelSerializer):
-
-    created_by_name = serializers.SerializerMethodField()
-
-    class Meta:
-        model = Quotation
-        fields = ["id", "order", "created_by", "created_by_name", "amount", "status", "created_at", "accepted_at"]
-        read_only_fields = ["id", "order", "created_by", "created_by_name", "status", "created_at", "accepted_at"]
-
-    def get_created_by_name(self, obj):
-        if obj.created_by:
-            return obj.created_by.username
-        return "System"
+from .quotation_serializers import QuotationSerializer
         
 class OrderItemSerializer(serializers.ModelSerializer):
     product_name = serializers.SerializerMethodField()
@@ -101,7 +87,7 @@ class OrderSerializer(serializers.ModelSerializer):
     full_address = serializers.SerializerMethodField()
     formatted_phone = serializers.SerializerMethodField()
     payments = PaymentSerializer(many=True, read_only=True)
-    quotations = QuotationSerializer(many=True, read_only=True)
+    quotations = serializers.SerializerMethodField()
     status_history = (
         OrderStatusHistorySerializer(
             many=True,
@@ -127,6 +113,14 @@ class OrderSerializer(serializers.ModelSerializer):
             for p in obj.payments.filter(status__in=["partial", "paid"])
         )
         return max(0, obj.total_amount - total_paid)
+
+    def get_quotations(self, obj):
+        request = self.context.get("request")
+        can_view_drafts = bool(request and getattr(request.user, "is_staff", False))
+        quotations = obj.quotations.all().prefetch_related("lines")
+        if not can_view_drafts:
+            quotations = quotations.exclude(status="draft")
+        return QuotationSerializer(quotations, many=True, context=self.context).data
     
     def get_full_address(self, obj):
         address_parts = [

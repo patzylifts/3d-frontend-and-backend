@@ -145,6 +145,126 @@ class ProductRequirement(models.Model):
         return f"{self.product} requires {self.required_quantity} {self.inventory_item.unit} of {self.inventory_item.name}"
 
 
+class BuilderRecipePreset(models.Model):
+    class Group(models.TextChoices):
+        SIZE = "size", "Cake size configuration"
+        FLAVOR = "flavor", "Tier flavor"
+        DESIGN = "design", "Design style"
+        DECORATION = "decoration", "Decoration"
+
+    class SetupStatus(models.TextChoices):
+        NEEDS_SETUP = "needs_setup", "Needs setup"
+        CONFIGURED = "configured", "Configured"
+        NO_CONSUMPTION = "no_consumption", "No additional consumption"
+
+    key = models.CharField(max_length=180, unique=True)
+    group = models.CharField(max_length=20, choices=Group.choices)
+    option_key = models.CharField(max_length=100)
+    label = models.CharField(max_length=180)
+    config = models.JSONField(default=dict, blank=True)
+    setup_status = models.CharField(
+        max_length=20,
+        choices=SetupStatus.choices,
+        default=SetupStatus.NEEDS_SETUP,
+    )
+    asset_description = models.TextField(blank=True, default="")
+    size_preset = models.ForeignKey(
+        "self",
+        related_name="flavor_overrides",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+    )
+    tier_position = models.CharField(max_length=20, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["group", "label", "tier_position", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(group="flavor") | Q(size_preset__isnull=True),
+                name="builder_size_context_only_for_flavor",
+            ),
+            models.UniqueConstraint(
+                fields=["option_key", "size_preset", "tier_position"],
+                condition=Q(group="flavor", size_preset__isnull=False),
+                name="unique_builder_flavor_size_tier_override",
+            ),
+        ]
+
+    def __str__(self):
+        return self.label
+
+
+class BuilderRecipeRequirement(models.Model):
+    preset = models.ForeignKey(
+        BuilderRecipePreset,
+        related_name="requirements",
+        on_delete=models.CASCADE,
+    )
+    inventory_item = models.ForeignKey(
+        InventoryItem,
+        related_name="builder_recipe_requirements",
+        on_delete=models.PROTECT,
+    )
+    required_quantity = models.DecimalField(
+        max_digits=14,
+        decimal_places=3,
+        validators=[MinValueValidator(0)],
+    )
+
+    class Meta:
+        ordering = ["inventory_item__category", "inventory_item__name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["preset", "inventory_item"],
+                name="unique_builder_preset_inventory_requirement",
+            ),
+            models.CheckConstraint(
+                condition=Q(required_quantity__gt=0),
+                name="builder_requirement_quantity_positive",
+            ),
+        ]
+
+
+class OrderItemInventoryStatus(models.Model):
+    class State(models.TextChoices):
+        NEEDS_SETUP = "needs_setup", "Needs inventory setup"
+        READY_FOR_REVIEW = "ready_for_review", "Ready for admin review"
+        FINALIZED = "finalized", "Finalized"
+        NO_CONSUMPTION = "no_consumption", "No inventory consumption"
+
+    order_item = models.OneToOneField(
+        "store.OrderItem",
+        related_name="inventory_status",
+        on_delete=models.PROTECT,
+    )
+    state = models.CharField(
+        max_length=20,
+        choices=State.choices,
+        default=State.NEEDS_SETUP,
+    )
+    source = models.CharField(max_length=20, default="custom_order")
+    missing_presets = models.JSONField(default=list, blank=True)
+    admin_note = models.TextField(blank=True, default="")
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="updated_order_inventory_statuses",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    finalized_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["order_item_id"]
+
+    def __str__(self):
+        return f"Inventory setup for order item {self.order_item_id}: {self.state}"
+
+
 class OrderItemInventoryRequirement(models.Model):
     order_item = models.ForeignKey(
         "store.OrderItem",

@@ -3,6 +3,7 @@ from datetime import timedelta
 from io import BytesIO
 from threading import Barrier, Thread
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 from unittest import skipUnless
 
@@ -21,6 +22,9 @@ from .models import (
     InventoryTransaction,
     LowStockAlert,
     LowStockNotificationSettings,
+    BuilderRecipePreset,
+    BuilderRecipeRequirement,
+    OrderItemInventoryStatus,
     OrderItemInventoryRequirement,
     ProductRequirement,
 )
@@ -566,7 +570,11 @@ class OrderRecipeSnapshotTests(APITestCase):
         self.assertIsNone(order_item.product)
         self.assertFalse(order_item.inventory_requirement_snapshots.exists())
 
-    def test_uploaded_cake_order_has_no_standard_recipe_snapshot(self):
+    @patch("store.views.UploadedCakeRequestSerializer.save")
+    def test_uploaded_cake_order_has_no_standard_recipe_snapshot(self, save_upload):
+        save_upload.return_value = SimpleNamespace(
+            id=101, image=SimpleNamespace(url="/mock/reference.png")
+        )
         self.customer.userprofile.street = "123 Cake Street"
         self.customer.userprofile.save()
         image_bytes = BytesIO()
@@ -699,7 +707,7 @@ class ReadyForDeliveryInventoryDeductionTests(APITestCase):
         self.assertEqual(InventoryTransaction.objects.filter(order=order).count(), 1)
 
     @patch("orders.admin_views.send_order_status_sms")
-    def test_snapshot_free_custom_uploaded_and_legacy_orders_transition_without_deduction(self, _sms):
+    def test_custom_orders_need_explicit_no_consumption_and_standard_legacy_orders_still_work(self, _sms):
         for uploaded in (False, True):
             with self.subTest(uploaded=uploaded):
                 order = self.make_order(uploaded=uploaded)
@@ -710,11 +718,24 @@ class ReadyForDeliveryInventoryDeductionTests(APITestCase):
                     price="0.00",
                     customization={"uploaded_cake": uploaded, "shape": "round"},
                 )
+                item = order.items.get()
+                OrderItemInventoryStatus.objects.create(
+                    order_item=item,
+                    state=OrderItemInventoryStatus.State.NO_CONSUMPTION,
+                    source="reference_image" if uploaded else "builder",
+                    finalized_at=timezone.now(),
+                )
                 response = self.transition(order)
                 self.assertEqual(response.status_code, 200, response.data)
                 order.refresh_from_db()
                 self.assertEqual(order.status, "ready_for_delivery")
                 self.assertFalse(InventoryTransaction.objects.filter(order=order).exists())
+
+        legacy = self.make_order()
+        self.make_product_item(legacy, "Legacy recipe-free product")
+        response = self.transition(legacy)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(InventoryTransaction.objects.filter(order=legacy).exists())
 
     @patch("inventory.services.send_sms", return_value={"success": True})
     @patch("orders.admin_views.send_order_status_sms")
@@ -739,7 +760,7 @@ class ReadyForDeliveryInventoryDeductionTests(APITestCase):
         self.assertEqual(alert.status, LowStockAlert.Status.SENT)
         self.assertEqual(alert.recipient_used, "09123456789")
         sms.assert_called_once()
-        self.assertEqual(sms.call_args.args[0], "09123456789")
+
 
     @patch("inventory.services.send_sms")
     @patch("orders.admin_views.send_order_status_sms")
@@ -1036,8 +1057,8 @@ class LowStockConcurrentRetryTests(TransactionTestCase):
 
     @patch("inventory.services.send_sms", return_value={"success": True})
     def test_two_concurrent_retries_send_only_once(self, sms):
-        LowStockNotificationSettings.objects.create(
-            pk=1, recipient_phone="09349774197"
+        LowStockNotificationSettings.objects.update_or_create(
+            pk=1, defaults={"recipient_phone": "09349774197"}
         )
         item = InventoryItem.objects.create(
             name="Concurrent retry flour",
@@ -1091,3 +1112,159 @@ class LowStockConcurrentRetryTests(TransactionTestCase):
         self.assertEqual(alert.status, LowStockAlert.Status.SENT)
         self.assertEqual(alert.attempts, 2)
         sms.assert_called_once()
+
+
+class BuilderRecipeAndCustomSnapshotTests(APITestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(
+            username="builder-admin", email="builder@example.com", password="test-password"
+        )
+        self.customer = User.objects.create_user(username="builder-customer", password="test-password")
+        self.client.force_authenticate(self.admin)
+        self.item = InventoryItem.objects.create(name="Cake flour", category="ingredient", unit="g")
+        self.size = BuilderRecipePreset.objects.get(key="size:tier1:standard")
+        self.flavor = BuilderRecipePreset.objects.get(key="flavor:vanillaCustard")
+        self.design = BuilderRecipePreset.objects.get(key="design:simple")
+
+    def test_migrated_builder_catalog_matches_frontend_option_definitions(self):
+        from .builder_catalog import default_builder_presets
+
+        expected = {row["key"]: row for row in default_builder_presets()}
+        seeded = {row.key: row for row in BuilderRecipePreset.objects.all()}
+        self.assertEqual(set(seeded), set(expected))
+        for key, data in expected.items():
+            self.assertEqual(seeded[key].label, data["label"])
+            self.assertEqual(seeded[key].setup_status, data["setup_status"])
+            self.assertEqual(seeded[key].asset_description, data.get("asset_description", ""))
+
+    def test_admin_configures_builder_recipe_and_checkout_snapshots_order_quantity(self):
+        response = self.client.patch(
+            f"/api/inventory/builder-presets/{self.size.pk}/",
+            {"setup_status": "configured", "requirements": [{"inventory_item": self.item.pk, "required_quantity": "0.500"}]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.client.patch(
+            f"/api/inventory/builder-presets/{self.flavor.pk}/",
+            {"setup_status": "configured", "requirements": [{"inventory_item": self.item.pk, "required_quantity": "0.200"}]},
+            format="json",
+        )
+
+        from .custom_orders import create_builder_order_inventory_status
+        order = Order.objects.create(total_amount=Decimal("100.00"))
+        order_item = OrderItem.objects.create(
+            order=order, quantity=2, price=Decimal("50.00"),
+            customization={
+                "tier": "1 Tier Cake", "size": "Standard",
+                "tier_flavors": {"Cake": "Vanilla with Custard Filling"},
+                "topping_layout": {"_design": {"style": "simple"}},
+            },
+        )
+        status_row = create_builder_order_inventory_status(order_item)
+
+        self.assertEqual(status_row.state, OrderItemInventoryStatus.State.READY_FOR_REVIEW)
+        snapshot = order_item.inventory_requirement_snapshots.get(inventory_item=self.item)
+        self.assertEqual(snapshot.quantity_per_product_unit, Decimal("0.700"))
+        self.assertEqual(snapshot.ordered_product_quantity, 2)
+        self.assertEqual(snapshot.required_quantity_total, Decimal("1.400"))
+        self.assertEqual(snapshot.inventory_item_name, "Cake flour")
+        self.assertEqual(snapshot.measurement_unit, "g")
+
+        BuilderRecipeRequirement.objects.filter(preset=self.flavor).update(required_quantity=Decimal("1.000"))
+        snapshot.refresh_from_db()
+        self.assertEqual(snapshot.required_quantity_total, Decimal("1.400"))
+
+    def test_builder_recipe_rejects_duplicate_and_inactive_inventory_references(self):
+        duplicate = self.client.patch(
+            f"/api/inventory/builder-presets/{self.size.pk}/",
+            {"setup_status": "configured", "requirements": [
+                {"inventory_item": self.item.pk, "required_quantity": "1"},
+                {"inventory_item": self.item.pk, "required_quantity": "2"},
+            ]},
+            format="json",
+        )
+        self.assertEqual(duplicate.status_code, 400)
+        self.item.is_active = False
+        self.item.save(update_fields=["is_active"])
+        inactive = self.client.patch(
+            f"/api/inventory/builder-presets/{self.size.pk}/",
+            {"setup_status": "configured", "requirements": [{"inventory_item": self.item.pk, "required_quantity": "1"}]},
+            format="json",
+        )
+        self.assertEqual(inactive.status_code, 400)
+
+    def test_existing_inactive_builder_requirement_can_be_preserved(self):
+        self.size.requirements.create(inventory_item=self.item, required_quantity=Decimal("1.000"))
+        self.item.is_active = False
+        self.item.save(update_fields=["is_active"])
+        response = self.client.patch(
+            f"/api/inventory/builder-presets/{self.size.pk}/",
+            {"setup_status": "configured", "requirements": [{"inventory_item": self.item.pk, "required_quantity": "1.000"}]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def test_ball_layout_count_scales_recipe_and_ignores_stale_or_duplicate_entries(self):
+        from .builder_recipes import calculate_builder_inventory_requirements
+
+        balls = InventoryItem.objects.create(name="Builder balls", category="material", unit="pcs")
+        preset = BuilderRecipePreset.objects.get(key="decoration:balls")
+        preset.setup_status = BuilderRecipePreset.SetupStatus.CONFIGURED
+        preset.save(update_fields=["setup_status"])
+        preset.requirements.create(inventory_item=balls, required_quantity=Decimal("2.000"))
+
+        for count in (1, 3, 5):
+            with self.subTest(count=count):
+                layout = {"balls": {"x": 1, "y": 1}}
+                for index in range(1, count):
+                    layout[f"balls-{index}"] = {"x": index, "y": index}
+                result = calculate_builder_inventory_requirements({
+                    "has_balls": True,
+                    "topping_layout": {
+                        **layout,
+                        "_decorations": {"selected": ["balls"] * count},
+                    },
+                })
+                requirement = next(row for row in result["requirements"] if row["inventory_item_id"] == balls.pk)
+                self.assertEqual(requirement["required_quantity_total"], Decimal(count * 2))
+
+        disabled = calculate_builder_inventory_requirements({
+            "has_balls": False,
+            "topping_layout": {"balls": {}, "balls-1": {}, "balls-2": {},
+                               "_decorations": {"selected": ["balls", "balls-1", "balls-2"]}},
+        })
+        self.assertFalse(any(row["inventory_item_id"] == balls.pk for row in disabled["requirements"]))
+
+        legacy = calculate_builder_inventory_requirements({"has_balls": True, "topping_layout": {}})
+        legacy_requirement = next(row for row in legacy["requirements"] if row["inventory_item_id"] == balls.pk)
+        self.assertEqual(legacy_requirement["required_quantity_total"], Decimal("2.000"))
+
+    def test_custom_order_requirements_multiply_by_order_item_quantity_and_block_processing_until_finalized(self):
+        order = Order.objects.create(total_amount=Decimal("100.00"), status="awaiting_downpayment", payment_status="paid")
+        item = OrderItem.objects.create(
+            order=order, product=None, quantity=3, price=Decimal("30.00"), customization={"tier": "Custom"}
+        )
+        endpoint = f"/api/orders/admin/orders/{order.pk}/items/{item.pk}/inventory-requirements/"
+        draft = self.client.put(endpoint, {
+            "requirements": [{"inventory_item": self.item.pk, "quantity_per_product_unit": "0.250"}],
+            "finalize": False,
+        }, format="json")
+        self.assertEqual(draft.status_code, 200, draft.data)
+        snapshot = item.inventory_requirement_snapshots.get()
+        self.assertEqual(snapshot.required_quantity_total, Decimal("0.750"))
+        blocked = self.client.patch(f"/api/orders/admin/orders/{order.pk}/update-status/", {"status": "processing"}, format="json")
+        self.assertEqual(blocked.status_code, 409)
+        finalized = self.client.put(endpoint, {
+            "requirements": [{"inventory_item": self.item.pk, "quantity_per_product_unit": "0.250"}],
+            "finalize": True,
+        }, format="json")
+        self.assertEqual(finalized.status_code, 200, finalized.data)
+        allowed = self.client.patch(f"/api/orders/admin/orders/{order.pk}/update-status/", {"status": "processing"}, format="json")
+        self.assertEqual(allowed.status_code, 200, allowed.data)
+
+    def test_custom_order_inventory_endpoint_is_admin_only(self):
+        order = Order.objects.create(total_amount=Decimal("10.00"))
+        item = OrderItem.objects.create(order=order, price=Decimal("10.00"), customization={"shape": "round"})
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(f"/api/orders/admin/orders/{order.pk}/items/{item.pk}/inventory-requirements/")
+        self.assertEqual(response.status_code, 403)

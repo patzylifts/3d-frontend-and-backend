@@ -322,6 +322,15 @@ def deduct_order_inventory_and_mark_ready(*, order_id, actor):
             status_code=400,
         )
 
+    from .custom_orders import custom_order_inventory_readiness
+
+    inventory_issues = custom_order_inventory_readiness(order)
+    if inventory_issues:
+        raise InventoryDeductionError(
+            "Custom cake inventory requirements must be finalized before production: "
+            + " ".join(inventory_issues)
+        )
+
     if InventoryTransaction.objects.filter(
         order=order,
         transaction_type=InventoryTransaction.TransactionType.ORDER_DEDUCTION,

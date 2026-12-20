@@ -10,6 +10,8 @@ from chat.services import ChatService
 from django.db import transaction
 from decimal import Decimal, InvalidOperation
 from .serializers import OrderSerializer, QuotationSerializer
+from .quotation_serializers import QuotationDraftInputSerializer
+from .quotation_services import QuotationWorkflowError, save_admin_quotation
 from chat.serializers import MessageSerializer
 from django.db.models import Count, Sum, Q, F, CharField
 from django.db.models.functions import Cast, Lower
@@ -19,6 +21,7 @@ from inventory.services import (
     InventoryDeductionError,
     deduct_order_inventory_and_mark_ready,
 )
+from inventory.custom_orders import custom_order_inventory_readiness
 from payments.services import ( PaymentAlreadyCompletedError, PaymentGatewayError, expire_pending_checkout_sessions )
 from django.utils import timezone
 from store.delivery_schedule import validate_delivery_schedule
@@ -30,7 +33,7 @@ from .serializers import OrderDeliveryChangeRequestSerializer
 @permission_classes([IsAdminUser])
 def admin_orders(request):
     orders = Order.objects.all().order_by('-created_at')
-    serializer = OrderSerializer(orders, many=True)
+    serializer = OrderSerializer(orders, many=True, context={"request": request})
     return Response(serializer.data)
 
 # ADMIN: ORDER DETAIL
@@ -39,104 +42,50 @@ def admin_orders(request):
 def admin_order_detail(request, order_id):
     try:
         order = Order.objects.get(id=order_id)
-        serializer = OrderSerializer(order)
+        serializer = OrderSerializer(order, context={"request": request})
         return Response(serializer.data)
     except Order.DoesNotExist:
         return Response({'error': 'Order not found'}, status=404)
 
-@api_view(['POST'])
+@api_view(["POST"])
 @permission_classes([IsAdminUser])
 def admin_send_quotation(request, order_id):
-
     try:
-        order = Order.objects.get(id=order_id)
-
+        Order.objects.only("pk").get(pk=order_id)
     except Order.DoesNotExist:
-        return Response(
-            {"error": "Order not found"},
-            status=404
-        )
+        return Response({"error": "Order not found."}, status=404)
 
-    if not order.is_uploaded_cake:
-        return Response(
-            {"error": "Quotation is only available for uploaded cake orders."},
-            status=400
-        )
+    payload = request.data.copy()
+    if "lines" not in payload:
+        amount = payload.get("amount")
+        if amount is None:
+            return Response({"error": "Quotation lines are required."}, status=400)
+        payload["lines"] = [{
+            "description": "Custom cake quotation",
+            "reason": "Combined quotation amount",
+            "quantity": "1",
+            "unit_price": amount,
+        }]
+    payload.setdefault("action", "publish")
 
-    if order.status not in ["pending_review", "awaiting_customer_response"]:
-        return Response(
-            {"error": "A quotation cannot be sent for this order status."},
-            status=400
-        )
-
-    amount = request.data.get("amount")
-
-    if amount is None:
-        return Response(
-            {"error": "Quotation amount is required."},
-            status=400
-        )
-
+    serializer = QuotationDraftInputSerializer(data=payload)
+    serializer.is_valid(raise_exception=True)
     try:
-        amount = Decimal(str(amount))
-
-        if amount <= 0:
-            raise ValueError
-
-    except (InvalidOperation, TypeError, ValueError):
-        return Response(
-            {"error": "Quotation amount must be greater than 0."},
-            status=400
+        quotation, order = save_admin_quotation(
+            order_id=order_id,
+            actor=request.user,
+            action=serializer.validated_data["action"],
+            lines=serializer.validated_data["lines"],
+            quotation_id=serializer.validated_data.get("quotation_id"),
         )
-
-    with transaction.atomic():
-        order.quotations.filter(
-            status="pending"
-        ).update(
-            status="replaced"
-        )
-
-        quotation = Quotation.objects.create(
-            order=order,
-            created_by=request.user,
-            amount=amount,
-            status="pending",
-        )
-
-        order.quoted_price = amount
-        order.status = "awaiting_customer_response"
-        order.save(
-            update_fields=[
-                "quoted_price",
-                "status",
-            ]
-        )
-
-        conversation, _ = Conversation.objects.get_or_create(
-            order=order
-        )
-
-        message = Message.objects.create(
-            conversation=conversation,
-            sender=request.user,
-            sender_type="admin",
-            message_type="quotation",
-            content=f"Quotation: ₱{amount:,.2f}",
-            metadata={
-                "quotation_id": quotation.id,
-                "amount": str(amount),
-                "status": "pending",
-                "is_quotation": True,
-            },
-        )
-
+    except QuotationWorkflowError as exc:
+        return Response({"error": str(exc)}, status=400)
     return Response({
-        "message": "Quotation sent successfully.",
+        "message": "Quotation draft saved." if quotation.status == "draft" else "Quotation published on the order page.",
         "quotation": QuotationSerializer(quotation).data,
-        "chat_message": MessageSerializer(message).data,
-        "order": OrderSerializer(order).data,
+        "order": OrderSerializer(order, context={"request": request}).data,
     })
-    
+
 @api_view(["PATCH"])
 @permission_classes([IsAdminUser])
 def admin_review_delivery_change_request(
@@ -320,7 +269,7 @@ def admin_review_delivery_change_request(
             "request": OrderDeliveryChangeRequestSerializer(
                 change_request
             ).data,
-            "order": OrderSerializer(order).data,
+            "order": OrderSerializer(order, context={"request": request}).data,
         },
         status=status.HTTP_200_OK,
     )
@@ -387,7 +336,7 @@ def admin_review_order(request, order_id):
 
         return Response({
             "message": "Uploaded cake order rejected successfully",
-            "order": OrderSerializer(order).data,
+            "order": OrderSerializer(order, context={"request": request}).data,
             "sms_sent": sms_sent
         })
 
@@ -431,7 +380,7 @@ def admin_review_order(request, order_id):
 
     return Response({
         "message": "Order reviewed successfully",
-        "order": OrderSerializer(order).data,
+        "order": OrderSerializer(order, context={"request": request}).data,
         "sms_sent": sms_sent
     })
     
@@ -485,7 +434,7 @@ def admin_update_order_status(request, order_id):
 
         return Response({
             "message": "Order status updated successfully.",
-            "order": OrderSerializer(order).data,
+            "order": OrderSerializer(order, context={"request": request}).data,
             "sms_sent": sms_sent,
             "trigger_sms": True,
             "allow_rating": False,
@@ -530,18 +479,44 @@ def admin_update_order_status(request, order_id):
         )
 
     if new_status == "processing":
-        if order.payment_status not in [
-            "partial",
-            "paid",
-        ]:
-            return Response(
-                {
-                    "error":
-                        "This order cannot start processing "
-                        "until a payment has been confirmed."
-                },
-                status=400
-            )
+        # Serialize this transition with custom-recipe finalization. Otherwise
+        # an edit could pass the status check while this request saves stale data.
+        with transaction.atomic():
+            order = Order.objects.select_for_update().get(pk=order_id)
+            if order.status not in valid_transitions or new_status not in valid_transitions[order.status]:
+                return Response(
+                    {"error": f"Invalid transition from {order.status} to {new_status}"},
+                    status=400,
+                )
+            if order.payment_status not in ["partial", "paid"]:
+                return Response(
+                    {"error": "This order cannot start processing until a payment has been confirmed."},
+                    status=400,
+                )
+            inventory_issues = custom_order_inventory_readiness(order)
+            if inventory_issues:
+                return Response(
+                    {"error": "Custom cake inventory requirements must be finalized before production.", "inventory_issues": inventory_issues},
+                    status=409,
+                )
+            old_status = order.status
+            order.status = "processing"
+            order.save(update_fields=["status"])
+
+        sms_sent = False
+        if old_status != order.status:
+            try:
+                send_order_status_sms(order)
+                sms_sent = True
+            except Exception as exc:
+                print("ORDER SMS ERROR:", str(exc))
+        return Response({
+            "message": "Order status updated successfully.",
+            "order": OrderSerializer(order, context={"request": request}).data,
+            "sms_sent": sms_sent,
+            "trigger_sms": False,
+            "allow_rating": False,
+        })
 
     if new_status == "cancelled":
 
@@ -652,7 +627,7 @@ def admin_update_order_status(request, order_id):
 
     return Response({
         "message": "Order status updated successfully.",
-        "order": OrderSerializer(order).data,
+        "order": OrderSerializer(order, context={"request": request}).data,
         "sms_sent": sms_sent,
 
         "trigger_sms":
@@ -768,12 +743,14 @@ def admin_dashboard(request):
     all_upcoming_orders = OrderSerializer(
         all_upcoming_qs[start:end],
         many=True,
+        context={"request": request},
     ).data
 
     # Keep the separate Upcoming Deliveries list unchanged.
     upcoming_orders = OrderSerializer(
         upcoming_orders_qs,
         many=True,
+        context={"request": request},
     ).data
 
     def calc_trend(current, previous):

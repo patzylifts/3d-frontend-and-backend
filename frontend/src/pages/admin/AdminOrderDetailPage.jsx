@@ -10,6 +10,7 @@ import { InvoiceModal } from "../customer/CustomerOrdersPage";
 import RejectModal from "../../components/admin/RejectModal";
 import Logistics from "../../components/Logistics";
 import AdminQuotationPanel from "../../components/admin/AdminQuotationPanel";
+import AdminCustomOrderInventoryPanel from "../../components/admin/AdminCustomOrderInventoryPanel";
 import ChatBox from "../../components/chat/ChatBox";
 import UpdateOrderStatusModal from "../../components/admin/UpdateOrderStatusModal";
 import OrderItemDetailsModal from "../../components/admin/OrderItemDetailsModal";
@@ -253,6 +254,8 @@ export default function AdminOrderDetailPage() {
                         )}
                     </div>
                 </div>
+
+                <AdminCustomOrderInventoryPanel orderId={order.id} items={order.items || []} />
 
                 <AdminDeliveryChangeRequests
                     order={order}
