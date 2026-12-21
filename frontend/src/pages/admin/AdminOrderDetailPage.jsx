@@ -1,5 +1,5 @@
 // src/pages/admin/AdminOrderDetailPage.jsx
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { authFetch } from "../../utils/auth";
 import { CancelOrder, DeliveryDetails, OrderedItems, OrderHeader, OrderSummary } from "../../components/OrderDetails";
@@ -71,13 +71,47 @@ export default function AdminOrderDetailPage() {
         fetchOrder();
     }, [id]);
 
+    const isUploadedCake = order?.items.some(
+        (item) => item.customization?.uploaded_cake
+    );
+    const leftTopRef = useRef(null);
+    const rightColumnRef = useRef(null);
+    const quotationRef = useRef(null);
+    const [placeInventoryInLeftColumn, setPlaceInventoryInLeftColumn] = useState(false);
+
+    useLayoutEffect(() => {
+        const left = leftTopRef.current;
+        const right = rightColumnRef.current;
+        const quotation = quotationRef.current;
+        if (!quotation) {
+            setPlaceInventoryInLeftColumn(false);
+            return;
+        }
+
+        const desktop = window.matchMedia("(min-width: 64rem)");
+        const updatePlacement = () => {
+            const difference = right.offsetHeight - left.offsetHeight;
+            // Keep inventory full-width for a compact quote even when other actions add height.
+            const tallQuote = desktop.matches && quotation.offsetHeight > 200;
+            setPlaceInventoryInLeftColumn((inLeft) => tallQuote && difference > (inLeft ? 140 : 180));
+        };
+
+        // Observe only the content above and beside inventory so form edits cannot move it.
+        const observer = new ResizeObserver(updatePlacement);
+        observer.observe(left);
+        observer.observe(right);
+        observer.observe(quotation);
+        desktop.addEventListener("change", updatePlacement);
+        updatePlacement();
+        return () => {
+            observer.disconnect();
+            desktop.removeEventListener("change", updatePlacement);
+        };
+    }, [isUploadedCake, loading, error]);
+
     if (loading) return <div className="min-h-screen flex items-center justify-center font-black text-[#6E473B]">Loading...</div>;
     if (error) return <div className="min-h-screen flex items-center justify-center text-red-500">{error}</div>;
     if (!order) return null;
-
-    const isUploadedCake = order.items.some(
-        (item) => item.customization?.uploaded_cake
-    );
 
     const canProgressStatus = [
         "processing",
@@ -91,17 +125,27 @@ export default function AdminOrderDetailPage() {
         ["awaiting_customer_response", "awaiting_downpayment", "processing"].includes(order.status) &&
         !hasProcessingPayment;
 
+    const rejectOrderButton = (
+        <button
+            type="button"
+            className="ml-auto rounded-lg border border-red-400 px-2 py-2 text-xs font-bold text-red-700 transition hover:bg-red-50 sm:px-3"
+            onClick={() => setShowRejectModal(true)}
+        >
+            Reject order
+        </button>
+    );
+
     return (
         <div className="min-h-screen bg-[#FCF8EE] pb-10">
             <div className="mx-auto max-w-6xl space-y-5 px-3 pt-5 text-[#542E19] [overflow-wrap:anywhere] sm:px-6 lg:px-8">
                 <OrderHeader order={order} admin onBack={() => navigate("/admin/orders")} />
-                <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.9fr)_minmax(19rem,1fr)]">
-                    <div className="min-w-0 space-y-5">
+                <div className={`grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-5 items-start ${placeInventoryInLeftColumn ? "lg:grid-rows-[auto_1fr]" : ""}`}>
+                    <div ref={leftTopRef} className="order-1 flex min-w-0 flex-col gap-5 lg:col-start-1 lg:row-start-1">
                         <OrderedItems admin items={order.items} onPreview={id => { setSelectedCakeId(id); setShowCakeModal(true); }} />
                         <DeliveryDetails order={order} admin />
                         <AdminDeliveryChangeRequests order={order} onUpdated={fetchOrder} />
                     </div>
-                    <aside className="min-w-0 space-y-5">
+                    <aside ref={rightColumnRef} className={`order-2 flex w-full min-w-0 flex-col gap-5 lg:col-start-2 lg:row-start-1 ${placeInventoryInLeftColumn ? "lg:row-span-2" : "lg:row-span-1"}`}>
                         <OrderSummary admin order={order}>
                             <button
                                 type="button"
@@ -111,21 +155,15 @@ export default function AdminOrderDetailPage() {
                                 <FileText className="w-3.5 h-3.5" /> Invoice PDF
                             </button>
                             {!isUploadedCake && order.status === "pending_review" && (
-                                <div className="flex gap-3">
+                                <div className="grid grid-cols-2 gap-2 [&>button]:w-full [&>button]:text-base">
                                     <button
                                         type="button"
-                                        className="flex-1 bg-[#6E473B] text-white py-2 rounded-lg font-bold hover:bg-[#513328] transition"
+                                        className="bg-[#6E473B] text-white py-2 rounded-lg font-bold hover:bg-[#513328] transition"
                                         onClick={() => setStatusToUpdate("awaiting_downpayment")}
                                     >
                                         Accept
                                     </button>
-
-                                    <button
-                                        className="flex-1 border border-[#C05A11] text-[#C05A11] py-2 rounded-lg font-bold"
-                                        onClick={() => setShowRejectModal(true)}
-                                    >
-                                        Reject
-                                    </button>
+                                    {rejectOrderButton}
                                 </div>
                             )}
                             {/* Status Progression */}
@@ -167,6 +205,18 @@ export default function AdminOrderDetailPage() {
                                 </div>
                             )}
                         </OrderSummary>
+                        {isUploadedCake && (
+                            <div ref={quotationRef} className="min-w-0">
+                                <AdminQuotationPanel
+                                    orderId={order.id}
+                                    status={order.status}
+                                    quotations={order.quotations || []}
+                                    onQuotationSent={fetchOrder}
+                                >
+                                    {rejectOrderButton}
+                                </AdminQuotationPanel>
+                            </div>
+                        )}
                         <Logistics order={order} />
                         {canCancelOrder && <CancelOrder onCancel={() => setStatusToUpdate("cancelled")} />}
                         {hasProcessingPayment && (
@@ -175,27 +225,10 @@ export default function AdminOrderDetailPage() {
                             </p>
                         )}
                     </aside>
-                </div>
-                {isUploadedCake && (
-                    <div className="space-y-3">
-                        <AdminQuotationPanel
-                            orderId={order.id}
-                            status={order.status}
-                            quotations={order.quotations || []}
-                            onQuotationSent={fetchOrder}
-                        />
-
-                        {["pending_review", "awaiting_customer_response"].includes(order.status) && (
-                            <button
-                                className="w-full border border-[#C05A11] text-[#C05A11] py-2.5 rounded-xl font-bold hover:bg-orange-50 transition"
-                                onClick={() => setShowRejectModal(true)}
-                            >
-                                Reject Order
-                            </button>
-                        )}
+                    <div className={`order-3 w-full min-w-0 self-start empty:hidden lg:col-start-1 lg:row-start-2 ${placeInventoryInLeftColumn ? "" : "lg:col-span-2"}`}>
+                        <AdminCustomOrderInventoryPanel orderId={order.id} items={order.items || []} />
                     </div>
-                )}
-                <AdminCustomOrderInventoryPanel orderId={order.id} items={order.items || []} />
+                </div>
             </div>
             <ChatBox
                 orderId={id}

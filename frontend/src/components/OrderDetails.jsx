@@ -94,7 +94,7 @@ export function OrderedItems({ items, onPreview, renderReview, admin }) {
                 const custom = design?.shape && !design.uploaded_cake;
                 const image = getCakePreviewImage(design) || getMediaUrl(item.product_image || design?.images?.[0]?.image || design?.images?.[0]?.image_url || design?.image, import.meta.env.VITE_DJANGO_BASE_URL);
                 return <article key={item.id} className={`grid grid-cols-[5.75rem_minmax(0,1fr)] items-start gap-4 py-5 first:pt-0 last:pb-0 sm:gap-x-6 ${custom ? "sm:grid-cols-[9rem_minmax(0,1fr)]" : ""}`}>
-                    <div className={custom ? "space-y-2 sm:row-span-2" : "w-20 space-y-2"}>
+                    <div className={custom ? "space-y-2 sm:row-span-2" : admin && design ? "space-y-2 whitespace-normal break-keep [overflow-wrap:normal]" : "w-20 space-y-2"}>
                         <div className="grid aspect-square place-items-center overflow-hidden rounded-xl border border-[#EADFCF] bg-[#FCF9F2]">
                             {image ? <img src={image} alt={item.product_name} loading="lazy" className={"size-full " + (custom ? "object-contain" : "object-cover")} />
                                 : <Cake size={32} aria-hidden className="text-[#A25A25]" />}
