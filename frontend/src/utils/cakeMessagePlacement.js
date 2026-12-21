@@ -1,4 +1,5 @@
 import { Box3, Matrix4, Vector3 } from "three";
+import { clampHeart, heartLimits, heartMessageCap } from "./heartCap.js";
 import { constrainToppingPosition, isToppingPositionValid } from "./toppingDragPlacement.js";
 
 export const MESSAGE_SURFACE_GAP = 0.1;
@@ -8,10 +9,14 @@ export const MESSAGE_HEIGHT_OFFSET = 0.002;
 const originalGeometry = new WeakMap();
 const messageFootprints = new WeakMap();
 
-export function getCakeMessageSurface(scene, parent, bounds, round) {
+export function getCakeMessageSurface(scene, parent, bounds, round, cap) {
     const surface = { minX: bounds.min.x, maxX: bounds.max.x, minZ: bounds.min.z, maxZ: bounds.max.z, topY: bounds.max.y, round };
     if (!scene || !parent) return surface;
     parent.updateWorldMatrix(true, true);
+    if (cap?.meshes?.some(mesh => mesh.userData.cakeBaseShape === "heart")) {
+        surface.heart = heartMessageCap(cap, scene, parent);
+        return surface;
+    }
     const inverse = parent.matrixWorld.clone().invert();
     const points = new Map();
     const vertex = new Vector3();
@@ -204,7 +209,8 @@ export function fitCakeMessageGeometry(geometry, maxWidth, surface) {
     const center = new Vector3((surface.minX + surface.maxX) / 2, 0, (surface.minZ + surface.maxZ) / 2);
     // Inset the curved message's available radius as well as its drag limits.
     const padding = getCakeMessagePadding(box, surface);
-    const fits = (scale) => isToppingPositionValid({ box: new Box3(box.min.clone().multiplyScalar(scale), box.max.clone().multiplyScalar(scale)), position: center, surface, gap: padding });
+    const fits = (scale) => surface.heart ? heartLimits(box, surface, scale).length > 0
+        : isToppingPositionValid({ box: new Box3(box.min.clone().multiplyScalar(scale), box.max.clone().multiplyScalar(scale)), position: center, surface, gap: padding });
     if (!fits(1)) {
         let low = 0, high = 1;
         for (let step = 0; step < 32; step++) {
@@ -232,6 +238,7 @@ export function getCakeMessagePadding(box, surface) {
 export function clampCakeMessagePosition(position, box, surface) {
     const center = new Vector3((surface.minX + surface.maxX) / 2, surface.topY - box.min.y + MESSAGE_HEIGHT_OFFSET, (surface.minZ + surface.maxZ) / 2);
     const target = new Vector3(Number.isFinite(position.x) ? position.x : center.x, center.y, Number.isFinite(position.z) ? position.z : center.z);
+    if (surface.heart) return clampHeart(target, box, surface);
     const padding = getCakeMessagePadding(box, surface);
     if (!surface.round) {
         // Rectangular tiers clamp the two axes independently. Apply any measured

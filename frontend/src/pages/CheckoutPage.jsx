@@ -1,6 +1,6 @@
 // src/pages/CheckoutPage.jsx
 import { useState, useEffect, useRef, useCallback } from "react";
-import CustomCakeDetails, { CakeThumbnail } from "../components/CustomCakeDetails";
+import { CakeItemSummary, CakeThumbnail } from "../components/CustomCakeDetails";
 import { useCart } from "../context/CartContext";
 import { authFetch } from "../utils/auth";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -396,11 +396,14 @@ function CheckoutPage() {
                     </header>
 
                     {!isUploadedCake && cartItems.filter(item => item.is_custom_cake && (!cartItemId || item.id === cartItemId)).map(item =>
-                        <section key={item.id} className="flex flex-wrap items-start gap-4">
+                        <section key={item.id} className="flex items-center gap-3 sm:gap-4">
                             <CakeThumbnail design={item.customization_detail} />
-                            <div className="min-w-48 flex-1">
-                                <h2 className="font-bold text-[#844414]">{item.quantity} × {item.item_name} · ₱{(item.quantity * item.item_unit_price).toFixed(2)}</h2>
-                                <CustomCakeDetails design={item.customization_detail} quantity={item.quantity} />
+                            <div className="grid min-w-0 flex-1 items-center gap-x-4 gap-y-0.5 sm:grid-cols-[minmax(0,1fr)_auto]">
+                                <h2 className="text-sm font-bold text-[#844414] [overflow-wrap:anywhere] sm:text-base">{item.quantity} × {item.item_name}</h2>
+                                <CakeItemSummary design={item.customization_detail} />
+                                <p className="text-right text-sm font-bold tabular-nums text-[#844414] sm:col-start-2 sm:row-start-1 sm:row-span-2 sm:text-base">
+                                    ₱{(item.quantity * item.item_unit_price).toFixed(2)}
+                                </p>
                             </div>
                         </section>)}
 

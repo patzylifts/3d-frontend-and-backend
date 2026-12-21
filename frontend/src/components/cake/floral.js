@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { heartCap } from "../../utils/heartCap.js";
 
 const { sin, cos, PI } = Math;
 const up = new THREE.Vector3(0, 1, 0);
@@ -101,8 +102,71 @@ function batches() {
     return { group, boxes, rose, leaf, blossom, stem, builders };
 }
 
+function heartFlowers(surface, side, anchor, parts, piped) {
+    const { rose, leaf, stem, blossom } = parts;
+    const { columns, step } = heartCap(surface);
+    const width = surface.maxX - surface.minX;
+    const r = width * 0.068;
+    for (const lobe of ["Left", "Right"]) {
+        const primary = lobe === side;
+        const sign = lobe === "Left" ? -1 : 1;
+        const rim = columns[Math.round((width / step) * (sign < 0 ? 0.21 : 0.75))];
+        const blooms = primary
+            ? [[-0.84, -0.65, 0.98, 1], [0.82, -0.86, 1, 2], [-0.68, 0.92, 1.14, 0], [0.98, 0.75, 0.97, 2]]
+            : [[-0.8, 0.22, 1.04, 0], [0.8, -0.19, 0.93, 1]];
+        for (const [u, v, scale, tone] of blooms) {
+            const x = rim.x - sign * u * r;
+            // On a piped cake, seat the outer row on the braid itself. The
+            // inner pair rests on the exposed cake, just ahead of the braid.
+            const edge = columns[Math.round((x - surface.minX) / step)];
+            const z = piped
+                ? edge.back + (primary && v > 0 ? 2.4 : 0.82) * r
+                : rim.back + ((primary ? 2.48 : 1.93) + v) * r;
+            const base = anchor(surface, x, z, true);
+            if (!base) continue;
+            // The braid is raised above the inner pair. Let the outer petals
+            // overlap that step so the four blooms still read as one cluster.
+            const size = r * scale * (piped ? 1.2 : 1);
+            const face = new THREE.Vector3(-sign * u * 0.1, 1, 0.32 + 0.1 * v).normalize();
+            rose(base, face, u * 3, size, size * 0.97, size, roseColors[tone], base.y);
+            // Keep short sprays on the exposed side of each bloom.
+            const outward = Math.atan2(piped && v < 0 ? 0.65 : v, -sign * u);
+            for (let i = -2; i <= 2; i++) {
+                const a = outward + i * 0.59;
+                const dir = new THREE.Vector3(cos(a), 0, sin(a));
+                const root = base.clone().addScaledVector(up, 0.05 * size);
+                const reach = piped && (!primary || v < 0) && dir.z < 0 ? size * 0.76 : size;
+                const tip = root.clone().addScaledVector(dir, reach * 0.96).addScaledVector(up, size * 0.33);
+                stem(root, tip, size * 0.016);
+                if (Math.abs(i) === 1) leaf(root.clone().lerp(tip, 0.59), up, -a - PI / 2,
+                    size * 0.22, size * 0.62, size * 0.4, "#40593C");
+                for (let j = -2; j <= 2; j++) {
+                    const turn = a + j * 0.093;
+                    const end = root.clone().addScaledVector(new THREE.Vector3(cos(turn), 0, sin(turn)),
+                        reach * (1.11 + 0.13 * sin(11 * a + j * 5))).addScaledVector(up, size * (0.46 + 0.2 * cos(j * 2 + a)));
+                    stem(tip, end, size * 0.009);
+                    const b = size * (0.095 + 0.024 * cos(a + j));
+                    blossom(end, face, turn, b, b, b, "#FFFDF4");
+                }
+            }
+        }
+    }
+}
+
+function finishFloral({ group, boxes, builders }) {
+    group.name = "Floral";
+    for (const build of builders) build();
+    group.dispose = () => group.children.forEach(mesh => {
+        mesh.dispose();
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+    });
+    return { group, boxes };
+}
+
 export function buildFloral(surface, parent, side, style) {
-    const { group, boxes, rose, leaf, blossom, stem, builders } = batches();
+    const parts = batches();
+    const { rose, leaf, blossom, stem } = parts;
     const sign = side === "Left" ? -1 : 1;
     const wafer = style === "wafer_paper";
     const caps = surface.ledges.tiers || [surface];
@@ -176,10 +240,17 @@ export function buildFloral(surface, parent, side, style) {
         }
     }
 
-    const crown = unit * (heart ? 0.36 : 0.43);
+    if (heart) {
+        heartFlowers(surface, side, anchor, parts, style === "coquette");
+        const { group, boxes } = finishFloral(parts);
+        const lobes = [new THREE.Box3(), new THREE.Box3()];
+        for (const box of boxes) lobes[box.max.x < middle.x ? 0 : 1].union(box);
+        return { group, boxes: lobes };
+    }
+    const crown = unit * 0.43;
     for (const [x, z, size, shade] of [[0.41, 0.4, 1, 0], [0.81, 0.14, 0.73, 2], [0.05, 0, 0.68, 1], [0.48, -0.22, 0.8, 2]]) {
         const dx = wafer ? 0.33 + x * 0.7 : x;
-        const dz = heart ? z - 0.44 : wafer ? z * 0.7 - 0.24 : z;
+        const dz = wafer ? z * 0.7 - 0.24 : z;
         const p = anchor(surface, middle.x + sign * dx * unit, middle.z + unit * dz, true);
         if (p && (wafer || style === "coquette")) {
             // Stand the crown above the fan or piped border on short leafy stems.
@@ -203,14 +274,10 @@ export function buildFloral(surface, parent, side, style) {
             const phase = (i * 2 + j) * 2.1;
             const size = step * (0.61 + 0.12 * sin(phase + 1));
             const y = bottom + step * (count - j - 0.47);
-            const fraction = (wafer ? 0.82 : heart ? 0.58 : 0.66) + 0.085 * sin(phase);
+            const fraction = (wafer ? 0.82 : 0.66) + 0.085 * sin(phase);
             const p = anchor(cap, middle.x + sign * radius * fraction, y, false);
             if (!p) continue;
             const normal = surface.round ? p.clone().sub(middle).setY(0).normalize() : forward.clone();
-            if (heart) {
-                const next = anchor(cap, p.x + 0.01 * sign, y, false);
-                if (next) normal.set(THREE.MathUtils.clamp((p.z - next.z) * sign, -0.012, 0.012), 0, 0.01).normalize();
-            }
             cluster(p, normal, size, [1, 2, 0, 1, 0, 2][(2 * i + j) % 6], phase + 0.5, 5,
                 j === count - 1 ? bottom : undefined);
         }
@@ -221,12 +288,5 @@ export function buildFloral(surface, parent, side, style) {
             }
         }
     });
-    group.name = "Floral";
-    for (const build of builders) build();
-    group.dispose = () => group.children.forEach(mesh => {
-        mesh.dispose();
-        mesh.geometry.dispose();
-        mesh.material.dispose();
-    });
-    return { group, boxes };
+    return finishFloral(parts);
 }

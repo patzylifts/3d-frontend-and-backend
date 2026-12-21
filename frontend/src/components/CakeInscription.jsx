@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { Text as ThreeText } from "three-text/mesh/react";
 import { TEXT_FONT_OPTIONS } from "../contexts/Customization";
 import SideCakeInscription from "./SideCakeInscription";
+import { topMessage } from "../utils/cakeMessageCollision";
 import { normalizeCakeMessage, normalizeCakeMessageLayout, wrapCakeMessage } from "../utils/cakeMessage";
 import { clampCakeMessagePosition, curveCakeMessageGeometry, fitCakeMessageGeometry, getCakeMessageDragPosition, getCakeMessageSurface } from "../utils/cakeMessagePlacement";
 
@@ -74,31 +75,59 @@ export function CakeInscription({ selectedTierIndex, text = "", font = "classic"
             new THREE.Vector3(-layout.radius, 0, -layout.radius),
             new THREE.Vector3(layout.radius, topY ?? layout.y, layout.radius)
         );
-        const surface = getCakeMessageSurface(surfaceScene, rootRef.current, bounds, round);
+        const surface = getCakeMessageSurface(surfaceScene, rootRef.current, bounds, round, toppingDrag?.surface);
         const boundaryKey = `${selectedTierIndex}:${round}:${surface.minX}:${surface.maxX}:${surface.minZ}:${surface.maxZ}:${surface.topY}`;
         if (!readOnly && placementRef.current && placementRef.current.boundaryKey !== boundaryKey) {
             pendingReclampRef.current = new THREE.Vector3().setFromMatrixPosition(matrix);
         }
         curveCakeMessageGeometry(geometry, settings.curve);
-        const box = fitCakeMessageGeometry(geometry, maxWidth, surface);
+        let box = fitCakeMessageGeometry(geometry, maxWidth, surface);
         const requested = interactionRef.current ? new THREE.Vector3().setFromMatrixPosition(matrix) : pendingReclampRef.current ?? new THREE.Vector3(
             THREE.MathUtils.lerp(surface.minX, surface.maxX, settings.x / 100),
             0,
             THREE.MathUtils.lerp(surface.minZ, surface.maxZ, settings.y / 100)
         );
-        const clamped = clampCakeMessagePosition(requested, box, surface);
-        const position = !interactionRef.current && !readOnly && toppingDrag?.enabled ? toppingDrag.placeMessage(box, clamped, surface) : clamped;
-        if (!position.equals(clamped)) pendingReclampRef.current = position.clone();
-        toppingDrag?.setMessageFootprint(box, position);
+        let clamped = clampCakeMessagePosition(requested, box, surface);
+        const ready = geometryLayoutRef.current === geometryLayoutKey && renderWidth !== undefined;
+        const validate = !interactionRef.current && (toppingDrag?.enabled || surface.heart && toppingDrag?.placeMessage);
+        let position = validate ? toppingDrag.placeMessage(box, clamped, surface) : clamped;
+        // Only shorten the lettering if the piped rim and occupied lobes leave
+        // no full-size slot. Keep the user's size setting for the next rebuild.
+        if (!position && surface.heart) {
+            let low = 0.7, high = 1;
+            for (let i = 0; i < 10; i++) {
+                const scale = (low + high) / 2;
+                const trial = box.clone();
+                trial.min.multiplyScalar(scale);
+                trial.max.multiplyScalar(scale);
+                const at = clampCakeMessagePosition(requested, trial, surface);
+                if (toppingDrag.placeMessage(trial, at, surface)) low = scale;
+                else high = scale;
+            }
+            geometry.scale(low, low, 1);
+            box = fitCakeMessageGeometry(geometry, maxWidth, surface);
+            clamped = clampCakeMessagePosition(requested, box, surface);
+            position = toppingDrag.placeMessage(box, clamped, surface);
+        }
+        if (!position) {
+            rootRef.current.visible = false;
+            if (ready) toppingDrag.rejectMessage();
+            return;
+        }
+        rootRef.current.visible = true;
+        if (ready && (!position.equals(clamped) || surface.heart && (position.x !== requested.x || position.z !== requested.z))) {
+            pendingReclampRef.current = position.clone();
+        }
+        const x = 100 * (position.x - surface.minX) / (surface.maxX - surface.minX);
+        const y = 100 * (position.z - surface.minZ) / (surface.maxZ - surface.minZ);
+        if (ready && !interactionRef.current) toppingDrag?.setMessageFootprint(box, position, { x, y });
         placementRef.current = { box, surface, boundaryKey };
         matrix.makeTranslation(position.x, position.y, position.z);
         if (dragRef.current) dragRef.current.matrix.copy(matrix);
         // Keep the current X/Z position across a boundary change. Commit its
         // clamped coordinates only after the new size and wrapping have loaded.
-        if (!interactionRef.current && pendingReclampRef.current && geometryLayoutRef.current === geometryLayoutKey && renderWidth !== undefined) {
+        if (!interactionRef.current && pendingReclampRef.current && ready) {
             pendingReclampRef.current = null;
-            const x = 100 * (position.x - surface.minX) / (surface.maxX - surface.minX);
-            const y = 100 * (position.z - surface.minZ) / (surface.maxZ - surface.minZ);
             if (!readOnly && (Math.abs(x - settings.x) > 1e-5 || Math.abs(y - settings.y) > 1e-5)) saveLayout?.({ x, y });
         }
         invalidate();
@@ -121,12 +150,14 @@ export function CakeInscription({ selectedTierIndex, text = "", font = "classic"
     useEffect(() => {
         // Parent layout effects update the visible cake shape first, so the
         // surface outline measured here belongs to the newly selected shape.
-        if (geometryRef.current) fitGeometry(geometryRef.current, onLayoutChange);
-    }, [fitGeometry, onLayoutChange]);
+        if (safeText && geometryRef.current && geometryLayoutRef.current === geometryLayoutKey) fitGeometry(geometryRef.current, onLayoutChange);
+    }, [fitGeometry, onLayoutChange, safeText, geometryLayoutKey]);
 
     const beginInteraction = () => {
         if (readOnly || interactionRef.current) return;
         interactionRef.current = { controls: controlsRef?.current, enabled: controlsRef?.current?.enabled, canvas, cursor: canvas.style.cursor, position: new THREE.Vector3().setFromMatrixPosition(matrix) };
+        interactionRef.current.lastValid = interactionRef.current.position;
+        if (toppingDrag?.acceptMessage) interactionRef.current.obstacles = toppingDrag.obstacles();
         canvas.style.cursor = MESSAGE_DRAG_CURSOR;
         if (controlsRef?.current) controlsRef.current.enabled = false;
         if (draggingRef) draggingRef.current = true;
@@ -148,14 +179,15 @@ export function CakeInscription({ selectedTierIndex, text = "", font = "classic"
             const dropped = resolveCollision ? new THREE.Vector3().setFromMatrixPosition(matrix) : interaction.position;
             const position = resolveCollision && toppingDrag?.enabled ? toppingDrag.placeMessage(box, dropped, surface, {
                 isPositionAllowed: (candidate) => clampCakeMessagePosition(candidate, box, surface).distanceToSquared(candidate) < 1e-12,
-                fallback: interaction.position,
+                fallback: interaction.lastValid,
             }) : dropped;
             pendingReclampRef.current = null;
             matrix.setPosition(position);
             if (dragRef.current) dragRef.current.matrix.copy(matrix);
-            toppingDrag?.setMessageFootprint(box, position);
+            const saved = { x: 100 * (position.x - surface.minX) / (surface.maxX - surface.minX), y: 100 * (position.z - surface.minZ) / (surface.maxZ - surface.minZ) };
+            toppingDrag?.setMessageFootprint(box, position, saved);
             invalidate();
-            onLayoutChange?.({ x: 100 * (position.x - surface.minX) / (surface.maxX - surface.minX), y: 100 * (position.z - surface.minZ) / (surface.maxZ - surface.minZ) });
+            onLayoutChange?.(saved);
         }
     };
     useEffect(() => () => { restoreInteraction(); }, [restoreInteraction]);
@@ -215,7 +247,8 @@ export function CakeInscription({ selectedTierIndex, text = "", font = "classic"
                         const position = clampCakeMessagePosition(local, placement.box, placement.surface);
                         matrix.setPosition(position);
                         dragRef.current.matrix.copy(matrix);
-                        toppingDrag?.setMessageFootprint(placement.box, position);
+                        const drag = interactionRef.current;
+                        if (drag?.obstacles && !drag.obstacles.some(topMessage(placement.box, position))) drag.lastValid = position;
                         invalidate();
                     }}
                     onDragEnd={() => endInteraction()}

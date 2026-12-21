@@ -198,7 +198,7 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
         if (!Number.isFinite(next?.topY)) throw new Error("Missing cake surface");
         const top = customization.strawberryCream ? createCreamSurface(next) : next;
         if (top.cream) cakeGroupRef.current.add(top.cream);
-        placement.setSurface(top);
+        placement.setSurface(top, next);
         setToppingSurface(top);
         setSurface(next);
         onReady?.(true);
@@ -303,7 +303,7 @@ export function CakeTierScene({ selectedTierIndex: requestedTierIndex, autoSpin,
                 surfaceScene={scene}
                 controlsRef={controlsRef}
                 draggingRef={inscriptionDragging}
-                toppingDrag={toppingDrag}
+                toppingDrag={placement}
                 round={form === 1}
                 readOnly={readOnlyToppings}
             />}

@@ -437,7 +437,7 @@ export const CustomizationProvider = (props) => {
     const [loadingDecorations, setLoadingDecorations] = useState([]);
     const [pendingPlacement, setPendingPlacement] = useState(null);
     const [blockedSide, setBlockedSide] = useState(null);
-    const floralSide = decorationTransforms.floral?.side === "Left" ? "Left" : "Right";
+    const floralSide = decorationTransforms.floral?.side ?? (form === 3 ? "Left" : "Right");
     const requestPlacement = (asset, commit, start = 0, count = 1, side = floralSide) => {
         if (pendingPlacement) return;
         if (asset === "nuts" || asset === "sprinkles" || count <= start) return commit();

@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { TEXT_FONT_OPTIONS } from "../contexts/Customization";
 import { normalizeCakeMessage, normalizeCakeMessageLayout, wrapCakeMessage } from "../utils/cakeMessage";
 import { fitCakeSideGeometry, getCakeMessageWalls, placeCakeSideMessage, projectCakeSideDrag } from "../utils/cakeMessageSide";
+import { sideMessage } from "../utils/cakeMessageCollision";
 
 export default function SideCakeInscription({ text, font, color, messageLayout, textSize,
     onLayoutChange, surfaceBounds, controlsRef, draggingRef, toppingDrag, readOnly }) {
@@ -31,8 +32,11 @@ export default function SideCakeInscription({ text, font, color, messageLayout, 
     useEffect(() => {
         const measured = getCakeMessageWalls(toppingDrag.surface, root.current.parent);
         setWalls(measured);
-        toppingDrag?.setMessageFootprint(null);
     }, [surfaceBounds, toppingDrag]);
+    useEffect(() => {
+        if (!safeText) toppingDrag.setMessageFootprint(null);
+        return () => toppingDrag.setMessageFootprint(null);
+    }, [!!safeText, toppingDrag]);
 
     const apply = useCallback(next => {
         if (!root.current || !wall || !placement.current?.box) return;
@@ -51,16 +55,34 @@ export default function SideCakeInscription({ text, font, color, messageLayout, 
         placement.current = { ...placement.current, ...seated, settings: next };
         invalidate();
     }, [wall, maxWidth, invalidate]);
+    const live = useRef();
+    const settle = useCallback((requested, drag) => {
+        const { box } = placement.current;
+        const clear = toppingDrag.placeSideMessage(wall, box, requested, drag?.lastValid);
+        if (!clear) {
+            root.current.visible = false;
+            toppingDrag.rejectMessage();
+            return;
+        }
+        root.current.visible = true;
+        apply(clear.next);
+        const { horizontal, position, angle } = placement.current;
+        const saved = { surface: "side", tier, face: requested.face, angle, sideX: horizontal, sideY: position.y };
+        toppingDrag.acceptMessage(clear.test, saved);
+        if (drag || clear.next !== requested) live.current.onLayoutChange?.(saved);
+    }, [wall, tier, apply, toppingDrag]);
     const fit = useCallback(value => {
         if (!wall || !value.attributes.position?.count) return;
         const box = fitCakeSideGeometry(value, wall, settings.face, maxWidth);
         geometry.current = value;
-        placement.current = { box, fitHeight: box.max.y - box.min.y };
-        apply(settings);
-    }, [wall, settings.face, settings.angle, settings.sideX, settings.sideY, maxWidth, apply]);
-    useEffect(() => { if (geometry.current) fit(geometry.current); }, [fit]);
-    const live = useRef();
-    live.current = { wall, apply, onLayoutChange, tier };
+        placement.current = { box, fitHeight: box.max.y - box.min.y, key };
+        if (readOnly || wrapped?.key !== key) apply(settings);
+        else settle(settings);
+    }, [wall, settings.face, settings.angle, settings.sideX, settings.sideY, maxWidth, apply, key, wrapped, readOnly, settle]);
+    useEffect(() => {
+        if (safeText && geometry.current && placement.current.key === key && !interaction.current) fit(geometry.current);
+    }, [fit, key, safeText, onLayoutChange]);
+    live.current = { wall, apply, onLayoutChange, settle };
 
     const finish = useCallback(cancel => {
         const drag = interaction.current;
@@ -71,11 +93,7 @@ export default function SideCakeInscription({ text, font, color, messageLayout, 
         if (draggingRef) draggingRef.current = false;
         if (drag.target?.hasPointerCapture?.(drag.id)) drag.target.releasePointerCapture(drag.id);
         if (cancel) live.current.apply(drag.settings);
-        else {
-            const next = placement.current.settings;
-            live.current.onLayoutChange?.({ surface: "side", tier: live.current.tier,
-                face: next.face, angle: next.angle, sideX: placement.current.horizontal, sideY: placement.current.position.y });
-        }
+        else live.current.settle(placement.current.settings, drag);
     }, [gl, draggingRef]);
     useEffect(() => {
         const doc = gl.domElement.ownerDocument;
@@ -98,6 +116,7 @@ export default function SideCakeInscription({ text, font, color, messageLayout, 
             if (wall.round) next.angle += delta;
             else next.sideX = drag.placement.horizontal + delta;
             apply(next);
+            if (!drag.obstacles.some(sideMessage(wall, drag.placement.box, placement.current))) drag.lastValid = next;
         };
         const up = event => { if (event.pointerId === interaction.current?.id) finish(false); };
         const cancel = () => finish(true);
@@ -125,7 +144,8 @@ export default function SideCakeInscription({ text, font, color, messageLayout, 
         if (!start) return;
         const controls = controlsRef?.current;
         interaction.current = { id: event.pointerId, start, placement: placement.current,
-            settings: { ...settings }, target: event.target, controls, enabled: controls?.enabled, cursor: gl.domElement.style.cursor };
+            settings: { ...settings }, lastValid: settings, obstacles: toppingDrag.obstacles(),
+            target: event.target, controls, enabled: controls?.enabled, cursor: gl.domElement.style.cursor };
         event.target.setPointerCapture(event.pointerId);
         if (controls) controls.enabled = false;
         if (draggingRef) draggingRef.current = true;

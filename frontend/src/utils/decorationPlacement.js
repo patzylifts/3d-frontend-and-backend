@@ -1,6 +1,7 @@
 import { Box3, Matrix3, Matrix4, Quaternion, Plane, Ray, Raycaster, Vector2, Vector3, Sphere } from "three";
 import { getCherryLedgePlanes } from "./toppingDragPlacement.js";
 import { clampStake, measureStake, rimTarget, signCollision, signGap } from "./celebrationTopper.js";
+import { clearSide, clearTop, topMessage } from "./cakeMessageCollision.js";
 
 const up = new Vector3(0, 1, 0);
 const gap = 0.002;
@@ -25,6 +26,7 @@ export function createDecorationPlacement(current, store, invalidate) {
     const isDragging = { current: false };
     let surface, group, drag, tiers, rings;
     let floral = [];
+    let cap, message, lastMessage, messageBlocked = false;
     const center = new Vector3();
     const normalMatrix = new Matrix3();
 
@@ -199,6 +201,10 @@ export function createDecorationPlacement(current, store, invalidate) {
 
     function resolveDrop(item) {
         const { hit, angle } = item;
+        if (message?.(itemBox(item, hit.point, angle, hit.scale, hit.wall && hit.normal))) {
+            current().onNoSpace(item.id);
+            return drag.lastValid;
+        }
         if (!blocked(item, hit.point, angle, hit.scale, hit.wall && hit.normal)) return { hit, angle };
         const origin = hit.point;
         const step = Math.max(0.015, item.sphere.radius / 6);
@@ -356,20 +362,21 @@ export function createDecorationPlacement(current, store, invalidate) {
     }
 
     // Each flower and sprig has its own bounds, including its vertical interval.
-    function touchesFlowers(boxes, item, point, angle, scale, wallNormal) {
-        if (!boxes.length) return false;
+    function itemBox(item, point, angle, scale, wallNormal) {
         const body = bodyAt(item, point.y);
         const box = new Box3(new Vector3(-body.halfX, 0, -body.halfZ),
             new Vector3(body.halfX, body.height, body.halfZ));
         const rotation = new Quaternion().setFromAxisAngle(up, angle);
         if (wallNormal) rotation.premultiply(new Quaternion().setFromUnitVectors(up, wallNormal));
         box.applyMatrix4(new Matrix4().compose(point, rotation, new Vector3().setScalar(scale ?? 1)));
-        box.expandByScalar(gap);
-        return boxes.some(other => other.intersectsBox(box));
+        return box.expandByScalar(gap);
     }
 
     function blocked(item, point, angle, scale = 1, wallNormal) {
-        if (touchesFlowers(floral, item, point, angle, scale, wallNormal)) return true;
+        if (message || floral.length) {
+            const box = itemBox(item, point, angle, scale, wallNormal);
+            if (message?.(box) || floral.some(other => other.intersectsBox(box))) return true;
+        }
         if (item.front && frontDepth(point, item.front) < -1e-8) return true;
         if (surface.fruit && Math.abs(point.y - surface.topY) < 0.08) {
             const radius = item.stake ? Math.hypot(item.stake.halfX, item.stake.halfZ) : item.margin * scale;
@@ -623,8 +630,61 @@ export function createDecorationPlacement(current, store, invalidate) {
         publish(item);
     }
 
+    function fruitBox({ position, radius }) {
+        return new Box3(position.clone(), position.clone()).expandByScalar(radius);
+    }
+
+    function obstacles() {
+        const boxes = [...floral, ...(surface.fruit || []).map(fruitBox)];
+        for (const item of entries.values()) {
+            const hit = item.hit;
+            if (hit) boxes.push(itemBox(item, hit.point, item.angle, hit.scale, hit.wall && hit.normal));
+        }
+        return boxes;
+    }
+
+    function acceptMessage(test, layout) {
+        message = test;
+        messageBlocked = false;
+        const { inscriptionText, textFont, inscriptionLayout } = current().customization;
+        lastMessage = { inscriptionText, textFont, layout: { ...inscriptionLayout, ...layout } };
+    }
+
     return {
-        entries, isDragging,
+        entries, isDragging, obstacles,
+        get surface() { return cap; },
+        get enabled() { return !current().readOnlyToppings; },
+        setMessageFootprint(box, position, layout) {
+            if (box) acceptMessage(topMessage(box, position), layout);
+            else {
+                message = null;
+                messageBlocked = false;
+                if (!current().customization.inscriptionText?.trim()) lastMessage = null;
+            }
+        },
+        placeMessage(box, point, bounds, { fallback } = {}) {
+            const clear = clearTop(box, point, bounds, obstacles());
+            if (!clear && fallback) current().onNoSpace("inscription");
+            return clear || fallback;
+        },
+        placeSideMessage(wall, box, settings, fallback) {
+            const solids = obstacles();
+            const clear = clearSide(wall, box, settings, solids);
+            if (clear || !fallback) return clear;
+            current().onNoSpace("inscription");
+            return clearSide(wall, box, fallback, solids);
+        },
+        acceptMessage,
+        rejectMessage() {
+            if (current().readOnlyToppings || messageBlocked) return;
+            messageBlocked = true;
+            current().onNoSpace("inscription");
+            if (!lastMessage) return;
+            const state = current().customization;
+            state.setInscriptionText(lastMessage.inscriptionText);
+            state.setTextFont(lastMessage.textFont);
+            state.setInscriptionLayout({ surface: "top", ...lastMessage.layout });
+        },
         findAvailablePlacement(candidates) {
             if (drag || !surface) return false;
             reservations.clear();
@@ -647,10 +707,12 @@ export function createDecorationPlacement(current, store, invalidate) {
             }
         },
         canPlaceFloral(boxes) {
-            if (drag) return false;
+            if (drag || (message && boxes.some(message))) return false;
             for (const item of entries.values()) {
                 const hit = item.hit;
-                if (!hit || touchesFlowers(boxes, item, hit.point, item.angle, hit.scale, hit.wall && hit.normal)) return false;
+                if (!hit) return false;
+                const bounds = itemBox(item, hit.point, item.angle, hit.scale, hit.wall && hit.normal);
+                if (boxes.some(box => box.intersectsBox(bounds))) return false;
             }
             return !surface.fruit?.some(({ position, radius }) =>
                 boxes.some(box => box.distanceToPoint(position) <= radius));
@@ -658,6 +720,7 @@ export function createDecorationPlacement(current, store, invalidate) {
         canPlaceFruit(fruit) {
             if (drag) return false;
             for (const { position, radius } of fruit) {
+                if (message?.(fruitBox({ position, radius }))) return false;
                 if (floral.some(box => box.distanceToPoint(position) <= radius)) return false;
                 for (const item of entries.values()) {
                     if (!item.hit || item.hit.tier || item.hit.wall) continue;
@@ -676,12 +739,15 @@ export function createDecorationPlacement(current, store, invalidate) {
             else store.clear("floral");
         },
         get hasUnplacedToppings() {
-            return !!current().customization.pendingPlacement || current().customization.loadingDecorations.length > 0 || [...entries.values()].some(item => !item.hit);
+            return messageBlocked || !!current().customization.pendingPlacement || current().customization.loadingDecorations.length > 0 || [...entries.values()].some(item => !item.hit);
         },
-        setSurface(next) {
+        setSurface(next, base = next) {
             if (surface === next) return;
             finish(true);
             surface = next;
+            cap = base;
+            message = null;
+            messageBlocked = false;
             tiers = surface.ledges.tiers || [surface];
             // Project all markers and rings onto the same full cake footprint.
             const board = surface.ledges;
@@ -694,14 +760,6 @@ export function createDecorationPlacement(current, store, invalidate) {
             center.set((surface.minX + surface.maxX) / 2, surface.topY, (surface.minZ + surface.maxZ) / 2);
             entries.clear();
             reservations.clear();
-        },
-        obstacles() {
-            return [...entries.values()].filter(item => item.hit).map(item => {
-                const box = item.sphere.getBoundingBox(new Box3());
-                box.min.y = item.root.position.y;
-                box.max.y = box.min.y + (item.hit.upright ? item.upright : item).height * item.root.scale.y;
-                return box;
-            });
         },
         beginGizmo(id) {
             if (!begin(entries.get(id))) return false;

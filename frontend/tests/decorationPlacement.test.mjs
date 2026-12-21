@@ -6,6 +6,8 @@ import { transformWithOxc } from "vite";
 import * as THREE from "three";
 import { Box3, BoxGeometry, CylinderGeometry, Euler, Group, Matrix4, Mesh, PerspectiveCamera, Quaternion, Vector3 } from "three";
 import { createDecorationPlacement } from "../src/utils/decorationPlacement.js";
+import { topMessage } from "../src/utils/cakeMessageCollision.js";
+import { clampCakeMessagePosition, fitCakeMessageGeometry, getCakeMessageSurface } from "../src/utils/cakeMessagePlacement.js";
 import { buildFloral } from "../src/components/cake/floral.js";
 import { readSurface } from "../src/utils/toppingDragController.js";
 import { getTransformedToppingBox } from "../src/utils/toppingDragPlacement.js";
@@ -76,7 +78,90 @@ function setup(round, count) {
     return { add, drag, placement, group, controls, customization, state, markers };
 }
 
+test("an edit with no free space restores the last accepted text, font and position", () => {
+    const { placement, state, customization } = setup(true, 1);
+    const layout = { x: 35, y: 45, textSize: 70, surface: "top" };
+    Object.assign(customization, {
+        inscriptionText: "Ana", textFont: "classic", inscriptionLayout: layout,
+        setInscriptionText(text) { this.inscriptionText = text; },
+        setTextFont(font) { this.textFont = font; },
+        setInscriptionLayout(next) { this.inscriptionLayout = next; },
+    });
+    const warnings = [];
+    state.onNoSpace = id => warnings.push(id);
+    placement.acceptMessage(() => false, layout);
+    customization.inscriptionText = "Happy birthday Ana";
+    customization.textFont = "script";
+    customization.inscriptionLayout = { ...layout, textSize: 200 };
+    placement.rejectMessage();
+    placement.rejectMessage();
+    assert.deepEqual(warnings, ["inscription"]);
+    assert.equal(customization.inscriptionText, "Ana");
+    assert.equal(customization.textFont, "classic");
+    assert.deepEqual(customization.inscriptionLayout, layout);
+});
+
+test("Heart lettering clears the notch between two valid corners and stays inside the tip", () => {
+    const group = new Group();
+    const mesh = new Mesh();
+    mesh.userData.cakeBaseShape = "heart";
+    group.add(mesh);
+    const rim = [[-1, 0], [-0.5, -1], [0, -0.4], [0.5, -1], [1, 0], [0, 1]]
+        .map(([x, z]) => new Vector3(x, 1, z));
+    const cap = { minX: -1, maxX: 1, meshes: [mesh],
+        stakeFaces: rim.map((a, i) => ({ a, b: rim[(i + 1) % rim.length], c: new Vector3(0, 1, 0) })) };
+    const bounds = new Box3().setFromPoints(rim);
+    const surface = getCakeMessageSurface(group, group, bounds, false, cap);
+    for (const width of [0.8, 2.5]) {
+        const text = new BoxGeometry(width, 0.2, 0.02);
+        text.computeBoundingBox();
+        const box = fitCakeMessageGeometry(text, 2, surface);
+        const rear = clampCakeMessagePosition(new Vector3(0, 0, -1), box, surface);
+        assert.ok(rear.z + box.min.z > -0.4);
+        const front = clampCakeMessagePosition(new Vector3(0, 0, 1), box, surface);
+        assert.ok(front.z + box.max.z < 1 - Math.abs(front.x) - box.max.x);
+    }
+});
+
 for (const round of [true, false]) {
+    test(`top lettering blocks a floral swap and a decoration drop at its end, round=${round}`, () => {
+        const { placement, add, state } = setup(round, 1);
+        const box = new Box3(new Vector3(-0.45, 0, -0.1), new Vector3(0.45, 0.02, 0.1));
+        const center = new Vector3(0, 1.002, 0);
+        placement.setMessageFootprint(box, center);
+        const bloom = new Box3(new Vector3(0.43, 1.2, -0.03), new Vector3(0.58, 1.4, 0.04));
+        assert.equal(placement.canPlaceFloral([bloom]), false);
+        assert.equal(placement.canPlaceFloral([bloom.clone().translate(new Vector3(0, 0, 0.4))]), true);
+        const candle = add("candle", 0.12, 0.4, true).entry;
+        const start = candle.hit.point.clone();
+        const warnings = [];
+        state.onNoSpace = id => warnings.push(id);
+        placement.moveMarker("candle", 71, 50);
+        placement.end();
+        assert.deepEqual(warnings, ["candle"]);
+        assert.ok(candle.hit.point.equals(start));
+        placement.setMessageFootprint(null);
+        placement.setFloral([bloom], "Right");
+        const next = placement.placeMessage(box, center, placement.surface);
+        assert.ok(next && !topMessage(box, next)(bloom));
+    });
+
+    test(`side lettering clears flowers across the entire word, round=${round}`, () => {
+        const { placement } = setup(round, 1);
+        const wall = { round, minX: -1, maxX: 1, minZ: -1, maxZ: 1, center: new Vector3(), radius: 1, minY: 0, maxY: 1 };
+        const box = new Box3(new Vector3(-0.36, -0.1, 0), new Vector3(0.36, 0.1, 0.02));
+        const requested = { face: "back", sideX: 0, sideY: 0.5, angle: Math.PI - 0.01 };
+        const bloom = new Box3(new Vector3(-0.36, 0.45, -1.1), new Vector3(-0.28, 0.55, -0.92));
+        const initial = placement.placeSideMessage(wall, box, requested);
+        placement.acceptMessage(initial.test, requested);
+        assert.equal(placement.canPlaceFloral([bloom]), false);
+        assert.equal(placement.canPlaceFloral([bloom.clone().translate(new Vector3(0, 0.3, 0))]), true);
+        placement.setMessageFootprint(null);
+        placement.setFloral([bloom], "Right");
+        const clear = placement.placeSideMessage(wall, box, requested);
+        assert.ok(clear && !clear.test(bloom));
+    });
+
     test(`Floral follows every ledge and stays locked, round=${round}`, () => {
         for (const count of [1, 2, 3, 4]) {
             const { group, placement, markers } = setup(round, count);

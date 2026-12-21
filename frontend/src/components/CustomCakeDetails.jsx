@@ -23,13 +23,29 @@ export function CakeThumbnail({ design }) {
     const image = getCakePreviewImage(design);
     const [open, setOpen] = useState(false);
     return <>
-        <button type="button" className="flex w-24 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-[#E6CCA2] bg-[#FCF8EE] text-[#884210] hover:bg-[#FBE8CB]"
+        <button type="button" className="flex w-[4.5rem] shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-[#E6CCA2] bg-[#FCF8EE] text-[#884210] hover:bg-[#FBE8CB] sm:w-20"
             onClick={() => setOpen(true)}>
-            {image ? <img src={image} className="h-16 w-full object-contain" alt="" /> : <Cake className="my-4 size-8" />}
+            {image ? <img src={image} className="h-12 w-full object-contain" alt="" /> : <Cake className="mt-2 size-8" />}
             <span className="flex items-center gap-1 py-1.5 text-xs font-bold"><Box size={14} />View 3D</span>
         </button>
         {open && createPortal(<CustomCakeModal isOpen customization={design} onClose={() => setOpen(false)} />, document.body)}
     </>;
+}
+
+export function CakeItemSummary({ design, showFinish = false }) {
+    if (!design) return null;
+    const style = design.topping_layout?._design ?? {};
+    const colors = design.topping_layout?._tierColors;
+    const color = colors?.customizeCakeColorPerTier ? "Per-tier colors"
+        : colors && !colors.tiers?.some(t => t.cakeColorOverride) && !style.texture ? null
+        : title(cakeColors.find(c => c.color === design.cake_color)?.name) || design.cake_color;
+    return <div className="text-xs leading-5 text-[#6E473B] [overflow-wrap:anywhere] sm:text-sm">
+        <p>{[title(design.shape), design.tier, design.size].filter(Boolean).join(" · ")}</p>
+        {showFinish && <p className="text-stone-600">
+            {[title(style.style || design.design_style || "simple"), title(style.theme), color,
+                CAKE_TEXTURES[style.texture]?.label].filter(Boolean).join(" · ")}
+        </p>}
+    </div>;
 }
 
 function Color({ value }) {
