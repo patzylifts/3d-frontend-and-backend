@@ -174,10 +174,13 @@ export function OrderSummary({ order, balance, admin, children }) {
     </Section>;
 }
 
-export function CancelOrder({ onCancel }) {
-    return <section className={card}>
+export function CancelOrder({ onCancel, banner = false }) {
+    const description = <>
         <h2 className="flex items-center gap-2 text-sm font-black"><CircleAlert aria-hidden size={20} className="text-rose-800" />Cancel Order</h2>
         <p className="mt-2 text-xs text-stone-600">You can cancel this order before payment.</p>
-        <button type="button" onClick={onCancel} className="mt-4 min-h-11 w-full rounded-lg border border-rose-700 px-3 font-bold text-rose-800 hover:bg-rose-50">Cancel Order</button>
+    </>;
+    return <section className={banner ? `${card} flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between` : card}>
+        {banner ? <div>{description}</div> : description}
+        <button type="button" onClick={onCancel} className={`min-h-11 w-full rounded-lg border border-rose-700 px-3 font-bold text-rose-800 hover:bg-rose-50 ${banner ? "shrink-0 sm:w-auto" : "mt-4"}`}>Cancel Order</button>
     </section>;
 }

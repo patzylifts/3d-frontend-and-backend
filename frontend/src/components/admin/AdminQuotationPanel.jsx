@@ -122,7 +122,7 @@ export default function AdminQuotationPanel({ orderId, status, quotations = [], 
                 </button>
                 <button type="button" onClick={() => submit("publish")} disabled={submitting}
                     className="rounded-lg border border-transparent bg-[#542E19] px-2 py-2 text-xs font-bold text-white hover:bg-[#6E473B] sm:px-3">Publish quotation</button>
-                {children}
+                {!latest && children}
             </div>
         </div>}
         {previous.length > 0 && <details key={latest.id} className="group/history border-t border-[#E6CCA2]">
