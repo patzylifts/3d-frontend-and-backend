@@ -1,6 +1,6 @@
 // src/pages/customer/CustomerOrderDetailPage.jsx | DO NOT REMOVE THIS!!!
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useLocation, useParams, useNavigate } from "react-router-dom";
 import { authFetch } from "../../utils/auth";
 import { CancelOrder, DeliveryDetails, OrderedItems, OrderHeader, OrderSummary } from "../../components/OrderDetails";
 import { CustomCakeModal } from "../../components/admin/CustomCakeModal";
@@ -16,6 +16,7 @@ import DeliveryChangeRequestModal from "../../components/customer/DeliveryChange
 export default function CustomerOrderDetailPage() {
     const BASEURL = import.meta.env.VITE_DJANGO_BASE_URL;
     const { id } = useParams();
+    const { key: locationKey } = useLocation();
     const navigate = useNavigate();
     const { showAlert, showConfirm } = useCustomerDialog();
     const [order, setOrder] = useState(null);
@@ -72,7 +73,7 @@ export default function CustomerOrderDetailPage() {
 
     useEffect(() => {
         fetchOrder();
-    }, [id]);
+    }, [id, locationKey]);
 
     useEffect(() => {
         const params = new URLSearchParams(

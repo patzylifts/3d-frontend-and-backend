@@ -129,7 +129,7 @@ class AdminDashboardStatusFilterTests(APITestCase):
         return [order["id"] for order in data["all_upcoming_orders"]]
 
     def test_status_filters_find_matching_orders_beyond_the_default_page(self):
-        for _ in range(6):
+        for _ in range(9):
             self.create_order("processing")
         pending = self.create_order(
             "pending_review", delivery_date=self.today + timedelta(days=2)
@@ -138,7 +138,7 @@ class AdminDashboardStatusFilterTests(APITestCase):
             "awaiting_downpayment", delivery_date=self.today + timedelta(days=3)
         )
 
-        self.assertNotIn(pending.id, self.queue_ids(self.dashboard()))
+        self.assertEqual(self.queue_ids(self.dashboard(page=2)), [pending.id, awaiting.id])
         for status, order in [
             ("pending_review", pending),
             ("awaiting_downpayment", awaiting),
@@ -217,7 +217,7 @@ class AdminDashboardStatusFilterTests(APITestCase):
         for _ in range(101):
             self.create_order("pending_review")
 
-        self.assertEqual(len(self.queue_ids(self.dashboard())), 5)
+        self.assertEqual(len(self.queue_ids(self.dashboard())), 9)
         self.assertEqual(len(self.queue_ids(self.dashboard(per_page=10))), 10)
         self.assertEqual(len(self.queue_ids(self.dashboard(per_page=0))), 1)
         self.assertEqual(len(self.queue_ids(self.dashboard(per_page=1000))), 100)

@@ -140,12 +140,7 @@ class OrderStatusConsumer(AsyncWebsocketConsumer):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
     async def order_status_update(self, event):
-        await self.send(text_data=json.dumps({
-            "type": "order_status",
-            "order_id": event["order_id"],
-            "status": event["status"],
-            "rejection_reason": event.get("rejection_reason", ""),
-        }))
+        await self.send(text_data=event["text"])
         
 class SupportChatConsumer(AsyncWebsocketConsumer):
 

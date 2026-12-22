@@ -1,6 +1,6 @@
 // src/pages/admin/AdminOrderDetailPage.jsx
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useLocation, useParams, useNavigate } from "react-router-dom";
 import { authFetch } from "../../utils/auth";
 import { CancelOrder, DeliveryDetails, OrderedItems, OrderHeader, OrderSummary } from "../../components/OrderDetails";
 import { CustomCakeModal } from "../../components/admin/CustomCakeModal";
@@ -17,6 +17,7 @@ import AdminDeliveryChangeRequests from "../../components/admin/AdminDeliveryCha
 export default function AdminOrderDetailPage() {
     const BASEURL = import.meta.env.VITE_DJANGO_BASE_URL;
     const { id } = useParams();
+    const { key: locationKey } = useLocation();
     const navigate = useNavigate();
 
     const [order, setOrder] = useState(null);
@@ -69,7 +70,7 @@ export default function AdminOrderDetailPage() {
     useEffect(() => {
         window.scrollTo(0, 0);
         fetchOrder();
-    }, [id]);
+    }, [id, locationKey]);
 
     const isUploadedCake = order?.items.some(
         (item) => item.customization?.uploaded_cake

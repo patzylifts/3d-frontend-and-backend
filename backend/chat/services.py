@@ -3,8 +3,13 @@ import logging
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
+from rest_framework.renderers import JSONRenderer
 
+from orders.serializers import order_notification_snapshot
+from store.models import Order
 from .models import Message, SupportMessage
 
 logger = logging.getLogger(__name__)
@@ -112,43 +117,43 @@ class ChatService:
             )
 
     @staticmethod
-    def broadcast_order_status(order):
+    def notify_order_on_commit(order_id, event_type="order_update"):
+        transaction.on_commit(
+            lambda: ChatService.broadcast_order_status(order_id, event_type),
+            robust=True,
+        )
+
+    @staticmethod
+    def broadcast_order_status(order_id, event_type):
         channel_layer = get_channel_layer()
         if channel_layer is None:
-            logger.warning(
-                "Unable to broadcast status for order %s: no channel layer configured.",
-                order.id,
-            )
+            logger.warning("No channel layer for order %s", order_id)
             return
 
-        event = {
-            "type": "order_status_update",
-            "order_id": order.id,
-            "status": order.status,
+        # Read the final committed state, including any related writes in this transaction.
+        snapshot = order_notification_snapshot(Order.objects.filter(pk=order_id)).annotate(
+            owner_id=F("user_id")
+        ).first()
+        if not snapshot:
+            return
+        owner_id = snapshot.pop("owner_id")
+        payload = {
+            "type": event_type,
+            "order_id": order_id,
+            "status": snapshot["status"],
+            "rejection_reason": snapshot["rejection_reason"] or "",
+            "snapshot": snapshot,
         }
-        if order.status == "rejected":
-            event["rejection_reason"] = order.rejection_reason
-
-        if order.user_id:
+        # Serialize dates and times just like the fallback HTTP response.
+        event = {"type": "order_status_update", "text": JSONRenderer().render(payload).decode()}
+        groups = ["admins"]
+        if owner_id and event_type != "order_created":
+            groups.append(f"customer_{owner_id}")
+        for group in groups:
             try:
-                async_to_sync(channel_layer.group_send)(
-                    f"customer_{order.user_id}",
-                    event,
-                )
+                async_to_sync(channel_layer.group_send)(group, event)
             except Exception:
-                logger.exception(
-                    "Failed to broadcast status for order %s to its customer",
-                    order.id,
-                )
-
-        if order.status == "cancelled":
-            try:
-                async_to_sync(channel_layer.group_send)("admins", event)
-            except Exception:
-                logger.exception(
-                    "Failed to broadcast cancellation for order %s to admins",
-                    order.id,
-                )
+                logger.exception("Failed to broadcast %s for order %s to %s", event_type, order_id, group)
                 
 class SupportChatService:
 

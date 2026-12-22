@@ -9,7 +9,7 @@ from chat.models import Conversation, Message, Quotation
 from chat.services import ChatService
 from django.db import transaction
 from decimal import Decimal, InvalidOperation
-from .serializers import OrderSerializer, QuotationSerializer
+from .serializers import OrderSerializer, QuotationSerializer, order_notification_snapshot
 from .quotation_serializers import QuotationDraftInputSerializer
 from .quotation_services import QuotationWorkflowError, save_admin_quotation
 from chat.serializers import MessageSerializer
@@ -33,6 +33,8 @@ from .serializers import OrderDeliveryChangeRequestSerializer
 @permission_classes([IsAdminUser])
 def admin_orders(request):
     orders = Order.objects.all().order_by('-created_at')
+    if request.query_params.get("notifications") == "1":
+        return Response(list(order_notification_snapshot(orders)))
     serializer = OrderSerializer(orders, many=True, context={"request": request})
     return Response(serializer.data)
 

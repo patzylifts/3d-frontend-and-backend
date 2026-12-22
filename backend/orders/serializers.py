@@ -1,10 +1,32 @@
 # orders/serializers.py
+from django.db.models import OuterRef, Subquery
 from rest_framework import serializers
+from chat.models import Quotation
+from payments.models import Payment
 from payments.serializers import PaymentSerializer
 from store.models import Order, OrderItem, Product
 from .models import ( OrderStatusHistory, OrderDeliveryChangeRequest )
 from .quotation_serializers import QuotationSerializer
         
+def order_notification_snapshot(orders):
+    """Read only notification fields from the caller's authorized orders in one query."""
+    quote = Quotation.objects.filter(order_id=OuterRef("pk")).exclude(
+        status="draft"
+    ).order_by("-revision_number", "-pk")
+    change = OrderDeliveryChangeRequest.objects.filter(order_id=OuterRef("pk")).order_by("-pk")
+    payment = Payment.objects.filter(order_id=OuterRef("pk")).order_by("-pk")
+    return orders.values(
+        "id", "status", "rejection_reason", "payment_status", "delivery_date", "delivery_time",
+        quote_id=Subquery(quote.values("id")[:1]),
+        quote_revision=Subquery(quote.values("revision_number")[:1]),
+        quote_status=Subquery(quote.values("status")[:1]),
+        change_id=Subquery(change.values("id")[:1]),
+        change_status=Subquery(change.values("status")[:1]),
+        payment_id=Subquery(payment.values("id")[:1]),
+        latest_payment_status=Subquery(payment.values("status")[:1]),
+    )
+
+
 class OrderItemSerializer(serializers.ModelSerializer):
     product_name = serializers.SerializerMethodField()
     product_price = serializers.DecimalField(source='product.price', max_digits=10, decimal_places=2, read_only=True)

@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from store.models import Order, Product
 from .models import ProductReview
-from .serializers import OrderSerializer
+from .serializers import OrderSerializer, order_notification_snapshot
 from .serializers_feedback import ProductReviewSerializer
 from orders.utils_sms_notifications import send_order_status_sms
 from payments.services import ( PaymentAlreadyCompletedError, PaymentGatewayError, expire_pending_checkout_sessions )
@@ -54,6 +54,8 @@ CUSTOMER_ORDER_STATUS_FILTERS = {
 @permission_classes([IsAuthenticated])
 def customer_orders(request):
     orders = Order.objects.filter(user=request.user).order_by('-created_at')
+    if request.query_params.get("notifications") == "1":
+        return Response(list(order_notification_snapshot(orders)))
     selected_status = request.query_params.get("status")
     if selected_status is None:
         return Response(OrderSerializer(orders, many=True).data)

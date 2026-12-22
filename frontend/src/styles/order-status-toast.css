@@ -10,6 +10,16 @@
     font-family: inherit;
     font-size: 14px;
     font-weight: 600;
+    cursor: pointer;
+}
+
+.Toastify__toast.order-status-toast:hover {
+    box-shadow: 0 10px 28px rgba(45, 27, 20, 0.22);
+}
+
+.Toastify__toast.order-status-toast:focus-visible {
+    outline: 2px solid #a64b12;
+    outline-offset: 2px;
 }
 
 .order-status-toast .Toastify__toast-icon {
@@ -54,15 +64,16 @@
 }
 
 .order-status-toast--pending {
-    border-inline-start-color: #c7c0b7 !important;
+    --toastify-color-progress-light: #cc641a;
+    border-inline-start-color: #cc641a !important;
 }
 
 .order-status-toast--pending .Toastify__toast-icon {
-    color: #8b8177;
+    color: #b45309;
 }
 
-.order-status-toast__spinner {
-    animation: order-status-toast-spin 1s linear infinite;
+.order-status-toast__progress--pending {
+    background: #cc641a;
 }
 
 .order-status-toast__progress--success {
@@ -71,12 +82,6 @@
 
 .order-status-toast__progress--error {
     background: #e7463a;
-}
-
-@keyframes order-status-toast-spin {
-    to {
-        transform: rotate(360deg);
-    }
 }
 
 @media (max-width: 480px) {

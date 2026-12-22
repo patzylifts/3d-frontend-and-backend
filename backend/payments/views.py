@@ -21,6 +21,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .models import Payment
+from chat.services import ChatService
 from store.models import Order
 from .services import ( PaymentAlreadyCompletedError, PaymentGatewayError, expire_pending_checkout_sessions, )
 
@@ -382,12 +383,15 @@ def create_checkout_session(request, order_id):
                 response.text,
             )
 
-            Payment.objects.filter(
+            failed = Payment.objects.filter(
                 id=payment.id,
                 status="pending"
             ).update(
                 status="failed"
             )
+            # QuerySet.update bypasses the payment post_save notification.
+            if failed:
+                ChatService.notify_order_on_commit(payment.order_id)
 
             return Response(
                 {

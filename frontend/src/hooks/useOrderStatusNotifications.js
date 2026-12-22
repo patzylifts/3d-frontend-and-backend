@@ -1,90 +1,112 @@
-// src/hooks/userOrderStatusNotification.js
-import { createElement, useEffect, useState } from "react";
+import { createElement, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
-import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
+import { Bell, CircleAlert, CircleCheck, ShoppingBag } from "lucide-react";
 import { jwtDecode } from "jwt-decode";
-import { getAccessToken } from "../utils/auth";
+import { authFetch, getAccessToken } from "../utils/auth";
+import { createOrderTracker } from "../utils/orderNotifications";
 
-const MAX_RECONNECT_ATTEMPTS = 5;
+const POLL_INTERVAL = 30000;
 const RECONNECT_BASE_DELAY = 1000;
 const RECONNECT_MAX_DELAY = 30000;
 const STABLE_CONNECTION_DURATION = 30000;
 const AUTHENTICATION_CLOSE_CODE = 4401;
 
-const STATUS_TOASTS = {
-    pending_review: { label: "Pending Review", tone: "success", icon: CircleCheck },
-    cancelled: { label: "Cancelled", tone: "error", icon: CircleAlert },
-    rejected: { label: "Order Rejected", tone: "error", icon: CircleAlert },
-    awaiting_downpayment: {
-        label: "Awaiting for your Downpayment",
-        tone: "pending",
-        icon: LoaderCircle,
-    },
-    processing: { label: "Processing", tone: "pending", icon: LoaderCircle },
-    delivered: { label: "Delivered", tone: "success", icon: CircleCheck },
-};
+function showOrderToast(id, update, isAdmin, navigate, active) {
+    const { key, message, tone, reason } = update;
+    const isNew = key === "new";
+    const toastId = isNew ? `new-order-${id}` : `order-update-${id}-${key}`;
+    if (active.has(toastId) || toast.isActive(toastId)) return;
 
-function showOrderStatusToast(update) {
-    const status = STATUS_TOASTS[update?.status];
-    if (!status) return;
+    const list = isAdmin ? "/admin/orders" : "/orders";
+    const target = id ? `${list}/${encodeURIComponent(id)}` : list;
+    const orderLabel = id ? `Order #${id}` : "Order";
+    const title = isNew ? `New ${orderLabel}` : `${orderLabel}: ${message}`;
+    const Icon = isNew ? ShoppingBag : { success: CircleCheck, error: CircleAlert, pending: Bell }[tone];
+    const content = reason
+        ? createElement("div", { className: "order-status-toast__content" },
+            createElement("strong", null, title),
+            createElement("p", { className: "order-status-toast__reason" }, `Reason: ${reason}`))
+        : title;
 
-    const StatusIcon = status.icon;
-    const orderLabel = update.order_id ? `Order #${update.order_id}` : "Your order";
-    const rejectionReason = update.status === "rejected"
-        ? String(update.rejection_reason || "").trim()
-        : "";
-    const message = update.status === "rejected"
-        ? createElement(
-            "div",
-            { className: "order-status-toast__content" },
-            createElement("strong", null, `${orderLabel}: ${status.label}`),
-            rejectionReason && createElement(
-                "p",
-                { className: "order-status-toast__reason" },
-                `Reason: ${rejectionReason}`,
-            ),
-        )
-        : update.message || `${orderLabel}: ${status.label}`;
-
-    toast(message, {
-        type: status.tone === "pending" ? "default" : status.tone,
-        icon: createElement(StatusIcon, {
-            "aria-hidden": true,
-            className: status.tone === "pending" ? "order-status-toast__spinner" : "",
-        }),
-        className: `order-status-toast order-status-toast--${status.tone}`,
-        progressClassName: `order-status-toast__progress--${status.tone}`,
-        hideProgressBar: status.tone === "pending",
+    active.add(toastId);
+    toast(content, {
+        toastId,
+        role: "button",
+        onClick: () => {
+            toast.dismiss(toastId);
+            navigate.current(target, { replace: window.location.pathname.replace(/\/$/, "") === target });
+        },
+        onClose: () => active.delete(toastId),
+        type: tone === "pending" ? "default" : tone,
+        icon: createElement(Icon, { "aria-hidden": true }),
+        className: `order-status-toast order-status-toast--${tone}`,
+        progressClassName: `order-status-toast__progress--${tone}`,
         autoClose: 6000,
     });
 }
 
+function readUser(token) {
+    if (!token) return null;
+    try {
+        const user = jwtDecode(token);
+        return user.exp && user.exp * 1000 <= Date.now() ? null : user;
+    } catch {
+        return null;
+    }
+}
+
 export default function useOrderStatusNotifications() {
     const [accessToken, setAccessToken] = useState(getAccessToken);
+    const navigate = useNavigate();
+    const navigateRef = useRef(navigate);
+    useEffect(() => { navigateRef.current = navigate; }, [navigate]);
 
     useEffect(() => {
         const updateToken = () => setAccessToken(getAccessToken());
         window.addEventListener("auth:changed", updateToken);
-        return () => window.removeEventListener("auth:changed", updateToken);
+        window.addEventListener("storage", updateToken);
+        return () => {
+            window.removeEventListener("auth:changed", updateToken);
+            window.removeEventListener("storage", updateToken);
+        };
     }, []);
 
-    useEffect(() => {
-        if (!accessToken) return undefined;
+    const user = readUser(accessToken);
+    const isAdmin = Boolean(user?.is_staff || user?.is_superuser);
+    const userId = user?.user_id ?? user?.sub ?? user?.username;
+    const session = useMemo(() => {
+        if (userId == null) return null;
+        const active = new Set();
+        const tracker = createOrderTracker(isAdmin, (id, update) =>
+            showOrderToast(id, update, isAdmin, navigateRef, active));
+        return { active, tracker };
+    }, [userId, isAdmin]);
 
-        let isAdmin;
-        try {
-            const user = jwtDecode(accessToken);
-            if (user.exp && user.exp * 1000 <= Date.now()) return undefined;
-            isAdmin = Boolean(user.is_staff || user.is_superuser);
-        } catch {
-            return undefined;
-        }
+    useEffect(() => {
+        if (!session) return;
+        // Toastify already gives each toast tabIndex=0 and stops clicks on its close button.
+        const activate = (event) => {
+            if (!session.active.has(event.target.id) || !["Enter", " "].includes(event.key)) return;
+            event.preventDefault();
+            event.target.click();
+        };
+        window.addEventListener("keydown", activate);
+        return () => {
+            window.removeEventListener("keydown", activate);
+            session.active.forEach(id => toast.dismiss(id));
+        };
+    }, [session]);
+
+    useEffect(() => {
+        if (!session) return;
+        const { tracker } = session;
 
         const configuredUrl = import.meta.env.VITE_ORDER_STATUS_WS_URL;
         const djangoBaseUrl = import.meta.env.VITE_DJANGO_BASE_URL;
         const defaultBaseUrl = `${window.location.protocol}//${window.location.host}`;
-        const baseUrl = djangoBaseUrl || defaultBaseUrl;
-        const socketUrl = configuredUrl || `${baseUrl.replace(/^http/, "ws").replace(/\/$/, "")}/ws/orders/status/`;
+        const baseUrl = (djangoBaseUrl || defaultBaseUrl).replace(/\/$/, "");
+        const socketUrl = configuredUrl || `${baseUrl.replace(/^http/, "ws")}/ws/orders/status/`;
 
         let socket;
         let startTimer;
@@ -92,23 +114,48 @@ export default function useOrderStatusNotifications() {
         let stableTimer;
         let disposed = false;
         let reconnectAttempts = 0;
+        let request;
+        const changedDuringRequest = new Set();
+        const role = isAdmin ? "admin" : "customer";
+        const poll = async () => {
+            if (disposed || request || getAccessToken() !== accessToken) return;
+            changedDuringRequest.clear();
+            request = new AbortController();
+            const timeout = window.setTimeout(() => request.abort(), POLL_INTERVAL);
+            try {
+                const response = await authFetch(`${baseUrl}/api/orders/${role}/orders/?notifications=1`, {
+                    signal: request.signal,
+                });
+                if (!response.ok) return;
+                const rows = await response.json();
+                if (!disposed && Array.isArray(rows)) tracker.reconcile(rows, changedDuringRequest);
+            } catch {
+                // Retain the previous snapshot until the next successful request.
+            } finally {
+                window.clearTimeout(timeout);
+                request = null;
+            }
+        };
 
         const handleMessage = (event) => {
             if (disposed) return;
 
             try {
                 const update = JSON.parse(event.data);
-                if (update?.type !== "order_status") return;
-                if (isAdmin && update.status !== "cancelled") return;
-                showOrderStatusToast(update);
-                window.dispatchEvent(new CustomEvent("order:status", { detail: update }));
+                if (!["order_status", "order_created", "order_update"].includes(update?.type)) return;
+                if (update.type === "order_created" && !isAdmin) return;
+                tracker.receive(update);
+                if (request) changedDuringRequest.add(String(update.order_id));
+                if (update.type !== "order_update") {
+                    window.dispatchEvent(new CustomEvent("order:status", { detail: update }));
+                }
             } catch (error) {
                 console.error("Invalid order status websocket payload:", error);
             }
         };
 
         const scheduleReconnect = () => {
-            if (disposed || reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) return;
+            if (disposed) return;
 
             const delay = Math.min(
                 RECONNECT_BASE_DELAY * (2 ** reconnectAttempts),
@@ -133,6 +180,7 @@ export default function useOrderStatusNotifications() {
                         return;
                     }
 
+                    if (reconnectAttempts) poll();
                     stableTimer = window.setTimeout(() => {
                         reconnectAttempts = 0;
                     }, STABLE_CONNECTION_DURATION);
@@ -145,11 +193,7 @@ export default function useOrderStatusNotifications() {
                 });
                 nextSocket.addEventListener("close", (event) => {
                     window.clearTimeout(stableTimer);
-                    if (
-                        disposed ||
-                        event.code === 1000 ||
-                        event.code === AUTHENTICATION_CLOSE_CODE
-                    ) return;
+                    if (disposed || event.code === AUTHENTICATION_CLOSE_CODE) return;
 
                     scheduleReconnect();
                 });
@@ -159,16 +203,22 @@ export default function useOrderStatusNotifications() {
         };
 
         // Deferring setup lets React Strict Mode cancel its development-only first effect.
-        startTimer = window.setTimeout(connect, 0);
+        startTimer = window.setTimeout(() => {
+            poll();
+            connect();
+        }, 0);
+        const interval = window.setInterval(poll, POLL_INTERVAL);
 
         return () => {
             disposed = true;
+            window.clearInterval(interval);
+            request?.abort();
             window.clearTimeout(startTimer);
             window.clearTimeout(reconnectTimer);
             window.clearTimeout(stableTimer);
-            if (socket?.readyState === WebSocket.OPEN) {
+            if (socket && socket.readyState <= WebSocket.OPEN) {
                 socket.close(1000, "Notification listener removed");
             }
         };
-    }, [accessToken]);
+    }, [accessToken, isAdmin, session]);
 }

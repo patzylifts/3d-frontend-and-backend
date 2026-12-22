@@ -43,9 +43,12 @@ import CustomerSupportPage from "./pages/customer/CustomerSupportPage";
 import { UnreadProvider } from "./context/UnreadContext";
 import useOrderStatusNotifications from "./hooks/useOrderStatusNotifications";
 
-function App() {
+function OrderNotifications() {
   useOrderStatusNotifications();
+  return null;
+}
 
+function App() {
   return (
     <CustomerDialogProvider>
       <CartProvider>
@@ -53,6 +56,7 @@ function App() {
           <UnreadProvider>
             <Router>
               <SessionTimeout />
+              <OrderNotifications />
               <ToastContainer position="bottom-right" autoClose={6000} newestOnTop />
               <Routes>
               <Route path="/" element={<LandingPage />} />
