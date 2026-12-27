@@ -40,7 +40,8 @@ function CheckoutPage() {
     const location = useLocation();
     const [searchParams] = useSearchParams();
     const uploadOrderId = searchParams.get("upload_order_id");
-    const isUploadedCake = !!uploadOrderId;
+    const isUploadedCake = searchParams.has("upload") || !!uploadOrderId;
+    const sampleImages = location.state?.sampleImages;
     const { cartItemId, error: selectionError } = getCheckoutSelection(searchParams, location.state);
     const { cartItems, clearCart, fetchCart } = useCart();
     const [useProfileAddress, setUseProfileAddress] = useState(true);
@@ -235,7 +236,13 @@ function CheckoutPage() {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (isUploadedCake && (loading || !deliveryFeeAcknowledged)) return;
         setMessage("");
+
+        if (isUploadedCake && !uploadOrderId && !sampleImages?.length) {
+            setMessage("Please select your reference photos again in the Builder.");
+            return;
+        }
 
         if (!isUploadedCake && selectionError) {
             setMessage(selectionError);
@@ -319,44 +326,34 @@ function CheckoutPage() {
             ...(!isUploadedCake && cartItemId ? { cart_item_id: cartItemId } : {}),
         };
 
-        if (uploadOrderId) {
-
+        if (isUploadedCake) {
             try {
-
-                const res = await authFetch(
-                    `${BASEURL}/api/orders/${uploadOrderId}/update-upload-order/`,
-                    {
-                        method: "POST",
-                        body: JSON.stringify(payload),
-                    }
-                );
-
+                let url, body;
+                if (uploadOrderId) {
+                    // Previously opened checkout links already have an order.
+                    url = `${BASEURL}/api/orders/${uploadOrderId}/update-upload-order/`;
+                    body = JSON.stringify(payload);
+                } else {
+                    url = `${BASEURL}/api/upload-sample-cake/`;
+                    body = new FormData();
+                    sampleImages.forEach(image => body.append("images", image));
+                    Object.entries(payload).forEach(([key, value]) => body.append(key, value));
+                }
+                const res = await authFetch(url, { method: "POST", body });
                 const data = await res.json();
 
                 if (res.ok) {
-
                     setMessage("Sweet! Order submitted for review!");
-
                     setTimeout(() => {
-                        navigate(`/orders/${uploadOrderId}`);
+                        navigate(`/orders/${data.order_id}`, { replace: true });
                     }, 1500);
-
-                } else {
-
-                    handleScheduleSubmissionError(data.error, "Unable to continue.");
-
+                    return;
                 }
-
+                handleScheduleSubmissionError(data.error || data.image?.[0], "Unable to continue.");
             } catch {
-
                 setMessage("Server error. Please try again.");
-
-            } finally {
-
-                setLoading(false);
-
             }
-
+            setLoading(false);
             return;
         }
 

@@ -4,19 +4,22 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import User
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
+from .cake_pricing import apply_quote, calculate_custom_cake_price
+from .delivery_schedule import get_available_delivery_slots
 from .models import AddonPricing, CakeCustomization, Cart, CartItem, Category, CustomCakePricing, Order, OrderItem, Product, UserProfile
-from .views import _get_available_delivery_slots
 
 
 class DeliveryScheduleTests(APITestCase):
+    @override_settings(DELIVERY_BOOKING_BUFFER_MINUTES=30)
     def test_same_day_slots_include_booking_buffer(self):
         now = datetime(2026, 10, 11, 10, 15, tzinfo=ZoneInfo("Asia/Manila"))
 
-        with patch("store.views.timezone.localtime", return_value=now):
-            slots = _get_available_delivery_slots(now.date())
+        with patch("store.delivery_schedule.timezone.localtime", return_value=now):
+            slots = get_available_delivery_slots(now.date())
 
         self.assertNotIn("10:30", slots)
         self.assertIn("11:00", slots)
@@ -28,7 +31,14 @@ class SingleCakeCheckoutTests(APITestCase):
         UserProfile.objects.create(user=self.customer, phone="09123456789", street="123 Cake Street")
         self.client.force_authenticate(user=self.customer)
         self.cart = Cart.objects.create(user=self.customer)
-        design = {"shape": "round", "price": "120.50", "topping_layout": {"chocolate": {"position": [0.2, 2.5, -0.3]}}}
+        size = {"shape": "round", "tier": "1 Tier Cake", "size": "Bento Cake"}
+        CustomCakePricing.objects.filter(**size, flavor="").update(price=Decimal("120.50"))
+        design = {
+            **size,
+            "flavor": "Vanilla Chiffon",
+            "topping_layout": {"chocolate": {"position": [0.2, 2.5, -0.3]}},
+        }
+        apply_quote(design, calculate_custom_cake_price(design))
         self.selected = CartItem.objects.create(cart=self.cart, customization=design, quantity=2)
         self.other_cake = CartItem.objects.create(cart=self.cart, customization=design, quantity=1)
         category = Category.objects.create(name="Checkout Cakes", slug="checkout-cakes")
@@ -195,28 +205,12 @@ class CustomCakePricingTests(APITestCase):
         )
         self.client = APIClient()
 
-        self.base_price, _ = CustomCakePricing.objects.update_or_create(
-            tier="1 Tier Cake",
-            size="Bento Cake",
-            flavor="Choco Moist",
-            defaults={"price": Decimal("1000.00")},
-        )
-        AddonPricing.objects.update_or_create(
-            key="candle",
-            defaults={"name": "Candle", "price": Decimal("100.00")},
-        )
-        AddonPricing.objects.update_or_create(
-            key="chocolate",
-            defaults={"name": "Chocolate", "price": Decimal("200.00")},
-        )
-        AddonPricing.objects.update_or_create(
-            key="balls",
-            defaults={"name": "Balls", "price": Decimal("100.00")},
-        )
-        AddonPricing.objects.update_or_create(
-            key="nuts",
-            defaults={"name": "Nuts", "price": Decimal("75.00")},
-        )
+        sizes = CustomCakePricing.objects.filter(shape="round", tier="1 Tier Cake", flavor="")
+        sizes.filter(size__in=["Bento Cake", "Tall Bento Cake"]).update(price=Decimal("900.00"))
+        self.base_price = sizes.get(size="Bento Cake")
+        AddonPricing.objects.filter(
+            key__in=["flavor_chocolateMoistMousseStrawberry", "candle_single", "balls_medium"],
+        ).update(price=Decimal("100.00"))
 
     def custom_cake_payload(self, **overrides):
         payload = {
@@ -296,9 +290,10 @@ class CustomCakePricingTests(APITestCase):
             AddonPricing.objects.get(key=f"chocolate_{layout['size']}").price
             for layout in chocolates
         )
-        self.assertEqual(CakeCustomization.objects.get().price, self.base_price.price + expected_addons)
+        flavor_price = AddonPricing.objects.get(key="flavor_chocolateMoistMousseStrawberry").price
+        self.assertEqual(CakeCustomization.objects.get().price, self.base_price.price + flavor_price + expected_addons)
 
-    def test_missing_base_price_returns_400(self):
+    def test_invalid_size_returns_400(self):
         self.client.force_authenticate(user=self.customer)
 
         response = self.client.post(
@@ -308,11 +303,22 @@ class CustomCakePricingTests(APITestCase):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("No price is configured", response.data["error"])
+        self.assertEqual(response.data["error"], "Invalid cake selection.")
 
-    def test_valid_custom_cake_uses_default_price_when_row_missing(self):
+    def test_missing_base_price_returns_400(self):
+        self.client.force_authenticate(user=self.customer)
+        self.base_price.delete()
+
+        response = self.client.post("/api/cake-customization/", self.custom_cake_payload(), format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["error"], "Invalid cake configuration.")
+        self.assertFalse(CartItem.objects.exists())
+
+    def test_valid_custom_cake_uses_size_price_without_legacy_flavor_row(self):
         self.client.force_authenticate(user=self.customer)
         CustomCakePricing.objects.filter(
+            shape="round",
             tier="1 Tier Cake",
             size="Tall Bento Cake",
             flavor="Choco Moist",

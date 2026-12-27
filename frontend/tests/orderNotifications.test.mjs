@@ -1,99 +1,84 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createOrderTracker } from "../src/utils/orderNotifications.js";
+import { createNotificationInbox, createOrderNotification, getNotificationTarget } from "../src/utils/orderNotifications.js";
 
-function setup(isAdmin = false) {
+function setup() {
     const messages = [];
-    const tracker = createOrderTracker(isAdmin, (id, update) => messages.push([id, update.message]));
-    return { tracker, messages };
+    const dismissed = [];
+    const inbox = createNotificationInbox(item => messages.push(item.title), key => dismissed.push(key));
+    const sync = (...items) => inbox.reconcile({ items, unreadCount: items.filter(item => !item.read).length });
+    return { inbox, sync, messages, dismissed };
 }
 
-const order = { id: 211, status: "pending_review", payment_status: "pending" };
+const created = { id: 1, orderId: 211, key: "new", status: "", timestamp: 1000, read: false };
+const cancelled = { ...created, id: 2, key: "status-cancelled", status: "cancelled", timestamp: 2000 };
 
-test("socket creation is immediate, admin-only, and deduplicated against polling in either order", () => {
-    const created = { type: "order_created", order_id: order.id, status: order.status, snapshot: order };
-    for (const admin of [true, false]) {
-        for (const pollFirst of [true, false]) {
-            const { tracker, messages } = setup(admin);
-            tracker.reconcile([]);
-            if (pollFirst) tracker.reconcile([order]);
-            tracker.receive(created);
-            assert.deepEqual(messages, admin ? [["211", "New Order"]] : []);
-            tracker.receive(created);
-            tracker.reconcile([order]);
-            assert.equal(messages.length, Number(admin));
-        }
-    }
-});
-
-test("a live revision wins over an in-flight poll even when the order status stays the same", () => {
-    const { tracker, messages } = setup(false);
-    const before = { ...order, status: "awaiting_customer_response", quote_id: 1, quote_revision: 1, quote_status: "pending" };
-    const snapshot = { ...before, quote_id: 2, quote_revision: 2 };
-    tracker.reconcile([before]);
-    tracker.receive({ type: "order_update", order_id: 211, status: snapshot.status, snapshot });
-    assert.deepEqual(messages, [["211", "Quotation Revised"]]);
-    tracker.reconcile([before], new Set(["211"]));
-    tracker.reconcile([snapshot]);
-    assert.equal(messages.length, 1);
-});
-
-test("only admins see new orders, once and only after the baseline", () => {
-    for (const admin of [false, true]) {
-        const { tracker, messages } = setup(admin);
-        const incoming = [order, { ...order, id: 212 }, { ...order, id: 213 }];
-        tracker.reconcile([order]);
-        tracker.reconcile(incoming);
-        tracker.reconcile(incoming.toReversed());
-        assert.deepEqual(messages, admin ? [["212", "New Order"], ["213", "New Order"]] : []);
-    }
-});
-
-test("a stale response cannot undo a socket cancellation or announce it twice", () => {
-    const { tracker, messages } = setup();
-    tracker.reconcile([order]);
-    tracker.receive({ order_id: 211, status: "cancelled" });
-    tracker.reconcile([order], new Set(["211"]));
-    tracker.reconcile([{ ...order, status: "cancelled", payment_status: "cancelled" }]);
-    tracker.receive({ order_id: 211, status: "cancelled" });
-    assert.deepEqual(messages, [["211", "Cancelled"]]);
-});
-
-test("quotation transitions show once whether the socket or the poll arrives first", () => {
-    const { tracker, messages } = setup();
-    const published = { ...order, status: "awaiting_customer_response", quote_id: 4, quote_revision: 1, quote_status: "pending" };
-    const revised = { ...published, quote_id: 5, quote_revision: 2 };
-    tracker.reconcile([order]);
-    tracker.receive({ order_id: 211, status: published.status });
-    tracker.reconcile([published]);
-    tracker.reconcile([revised]);
-    tracker.reconcile([revised]);
-    tracker.reconcile([{ ...revised, status: "awaiting_downpayment", quote_status: "accepted" }]);
-    tracker.receive({ order_id: 211, status: "awaiting_downpayment" });
-    assert.deepEqual(messages.map(([, text]) => text), [
-        "Quotation Published", "Quotation Revised", "Quotation Accepted",
+test("server rows keep the same toast IDs, titles, categories, status colors and timestamps", () => {
+    const published = { ...created, key: "quote-4-1-pending", status: "published" };
+    const events = [created, published, cancelled].map(createOrderNotification);
+    assert.deepEqual(events.map(n => [n.eventKey, n.title, n.category, n.tone, n.timestamp]), [
+        ["new-order-211", "New Order #211", "Orders", "pending", 1000],
+        ["order-update-211-quote-4-1-pending", "Order #211: Quotation Published", "Quotations", "pending", 1000],
+        ["order-update-211-status-cancelled", "Order #211: Cancelled", "Orders", "error", 2000],
     ]);
 });
 
-test("payment, delivery and status changes survive repeated snapshots", () => {
-    const { tracker, messages } = setup(true);
-    let current = order;
-    tracker.reconcile([current]);
-    for (const change of [
-        { payment_status: "partial" },
-        { payment_id: 6, latest_payment_status: "failed" },
-        { change_id: 8, change_status: "pending" },
-        { change_status: "approved", delivery_time: "12:00" },
-        { status: "ready_for_delivery" },
-        { status: "out_for_delivery" },
-        { status: "delivered" },
-    ]) {
-        current = { ...current, ...change };
-        tracker.reconcile([current]);
-        tracker.reconcile([current]);
+test("notification links use the recipient's order details or list when the ID is missing", () => {
+    for (const [role, list] of [["admin", "/admin/orders"], ["customer", "/orders"]]) {
+        assert.equal(getNotificationTarget({ orderId: "211" }, role), `${list}/211`);
+        assert.equal(getNotificationTarget({}, role), list);
     }
-    assert.deepEqual(messages.map(([, text]) => text), [
+});
+
+test("opening a second device restores backend history without replaying old toasts", () => {
+    const { inbox, sync, messages } = setup();
+    sync(cancelled, { ...created, read: true });
+    assert.equal(inbox.getSnapshot().unreadCount, 1);
+    assert.deepEqual(inbox.getSnapshot().items.map(n => [n.id, n.read]), [[2, false], [1, true]]);
+    assert.deepEqual(messages, []);
+});
+
+test("socket refresh and polling share alerts and dismiss toasts read on another device", () => {
+    const { inbox, sync, messages, dismissed } = setup();
+    sync();
+    sync(created);
+    sync(cancelled, created);
+    sync(cancelled, created);
+    sync({ ...cancelled, read: true }, created);
+    sync({ ...cancelled, read: true }, created);
+    assert.equal(inbox.getSnapshot().unreadCount, 1);
+    assert.deepEqual(messages, ["New Order #211", "Order #211: Cancelled"]);
+    assert.deepEqual(dismissed, ["order-update-211-status-cancelled"]);
+});
+
+test("a read confirmation wins over a stale fetch without swallowing a newer alert", () => {
+    const { inbox, sync, messages } = setup();
+    sync(created);
+    sync(cancelled, created);
+    inbox.confirmRead({ through: created.id });
+    sync(cancelled, created);
+    assert.deepEqual(inbox.getSnapshot().items.map(n => n.read), [false, true]);
+    assert.equal(inbox.getSnapshot().unreadCount, 1);
+    inbox.confirmRead({ id: cancelled.id });
+    assert.equal(inbox.getSnapshot().unreadCount, 0);
+    assert.deepEqual(messages, ["Order #211: Cancelled"]);
+});
+
+test("quotation, payment, delivery and status alerts keep their copy and only appear once", () => {
+    const { sync, messages } = setup();
+    sync();
+    const rows = [
+        ["quote-4-1-pending", "published"], ["quote-5-2-pending", "revised"], ["quote-5-2-accepted", "accepted"],
+        ["payment-5-partial", "partial"], ["payment-6-failed", "failed"],
+        ["delivery-8-pending", "pending"], ["delivery-8-approved", "approved"],
+        ["status-ready_for_delivery", "ready_for_delivery"], ["status-out_for_delivery", "out_for_delivery"],
+        ["status-delivered", "delivered"],
+    ].map(([key, status], id) => ({ ...created, key, status, id: id + 1 })).reverse();
+    sync(...rows);
+    sync(...rows);
+    assert.deepEqual(messages, [
+        "Quotation Published", "Quotation Revised", "Quotation Accepted",
         "Partial Payment Received", "Payment Failed", "Delivery Change Requested",
         "Delivery Change Approved", "Ready for Delivery", "Out for Delivery", "Delivered",
-    ]);
+    ].map(text => "Order #211: " + text));
 });

@@ -4,6 +4,9 @@ from .diagnostics import redis_health
 from . import views
 
 urlpatterns = [
+    path("notifications/", views.order_notifications),
+    path("notifications/read/", views.read_order_notifications),
+
     # Existing order chat
     path("unread/", views.unread_count),
     path("unread/orders/", views.unread_per_order),

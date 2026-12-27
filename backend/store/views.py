@@ -1,4 +1,5 @@
 # store/views.py
+import logging
 from decimal import Decimal
 from rest_framework import status
 from rest_framework.response import Response
@@ -595,66 +596,64 @@ def upload_sample_cake(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
+    delivery_date = request.data.get("delivery_date")
+    delivery_time = request.data.get("delivery_time")
+    schedule_error = validate_delivery_schedule(delivery_date, delivery_time)
+    if schedule_error:
+        return Response({"error": schedule_error}, status=400)
+
+    profile = request.user.userprofile
+    address = resolve_address(data=request.data, profile=profile)
+    full_name = request.user.get_full_name()
+    if not full_name or not profile.phone or not address["street"]:
+        return Response({"error": "Missing required fields"}, status=400)
+
+    serializers = []
+    for image in images:
+        serializer = UploadedCakeRequestSerializer(data={"image": image, "notes": notes})
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        serializers.append(serializer)
+
     uploaded_requests = []
-
     try:
-        # Save every uploaded image as its own UploadedCakeRequest record.
-        for image in images:
-            serializer = UploadedCakeRequestSerializer(
-                data={
-                    "image": image,
-                    "notes": notes,
-                }
+        # The order notification runs on commit, after the images and inventory review exist.
+        with transaction.atomic():
+            # Save every uploaded image as its own UploadedCakeRequest record.
+            for serializer in serializers:
+                uploaded_requests.append(serializer.save(user=request.user))
+
+            order = Order.objects.create(
+                user=request.user,
+                full_name=full_name,
+                phone=profile.phone,
+                **address,
+                delivery_date=delivery_date,
+                delivery_time=delivery_time,
+                order_notes=notes,
+                total_amount=0,
+                quoted_price=None,
+                status="pending_review",
+                payment_status="pending",
+                is_uploaded_cake=True,
             )
-
-            if not serializer.is_valid():
-                return Response(
-                    serializer.errors,
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-            upload = serializer.save(user=request.user)
-            uploaded_requests.append(upload)
-
-        profile = request.user.userprofile
-        address = resolve_address(profile=profile)
-
-        order = Order.objects.create(
-            user=request.user,
-            full_name=f"{request.user.first_name} {request.user.last_name}".strip(),
-            phone=profile.phone,
-            **address,
-            delivery_date=request.data.get("delivery_date"),
-            delivery_time=request.data.get("delivery_time"),
-            order_notes=notes,
-            total_amount=0,
-            quoted_price=None,
-            status="pending_review",
-            payment_status="pending",
-            is_uploaded_cake=True,
-        )
-
-        images_data = [
-            {
-                "upload_id": upload.id,
-                "image": upload.image.url,
-            }
-            for upload in uploaded_requests
-        ]
-
-        order_item = OrderItem.objects.create(
-            order=order,
-            quantity=1,
-            price=0,
-            customization={
-                "uploaded_cake": True,
-                "upload_ids": [upload.id for upload in uploaded_requests],
-                "images": images_data,
-                "notes": notes,
-                "price_pending": True,
-            },
-        )
-        create_reference_order_inventory_status(order_item)
+            images_data = [
+                {"upload_id": upload.id, "image": upload.image.url}
+                for upload in uploaded_requests
+            ]
+            order_item = OrderItem.objects.create(
+                order=order,
+                quantity=1,
+                price=0,
+                customization={
+                    "uploaded_cake": True,
+                    "upload_ids": [upload.id for upload in uploaded_requests],
+                    "images": images_data,
+                    "notes": notes,
+                    "price_pending": True,
+                },
+            )
+            create_reference_order_inventory_status(order_item)
 
         return Response({
             "message": "Cake uploaded successfully.",
@@ -662,9 +661,16 @@ def upload_sample_cake(request):
             "images": images_data,
         })
 
-    except Exception as e:
+    except Exception:
+        logging.exception("Failed to submit the reference cake order")
+        # File storage is outside the database transaction.
+        for upload in uploaded_requests:
+            try:
+                upload.image.delete(save=False)
+            except Exception:
+                logging.exception("Could not clean up reference image %s", upload.pk)
         return Response(
-            {"error": str(e)},
+            {"error": "Unable to submit the cake order. Please try again."},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 

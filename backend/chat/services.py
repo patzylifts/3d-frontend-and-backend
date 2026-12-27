@@ -11,6 +11,7 @@ from rest_framework.renderers import JSONRenderer
 from orders.serializers import order_notification_snapshot
 from store.models import Order
 from .models import Message, SupportMessage
+from .notifications import record_notifications
 
 logger = logging.getLogger(__name__)
 
@@ -117,19 +118,14 @@ class ChatService:
             )
 
     @staticmethod
-    def notify_order_on_commit(order_id, event_type="order_update"):
+    def notify_order_on_commit(order_id, event_type="order_update", previous=None):
         transaction.on_commit(
-            lambda: ChatService.broadcast_order_status(order_id, event_type),
+            lambda: ChatService.broadcast_order_status(order_id, event_type, previous),
             robust=True,
         )
 
     @staticmethod
-    def broadcast_order_status(order_id, event_type):
-        channel_layer = get_channel_layer()
-        if channel_layer is None:
-            logger.warning("No channel layer for order %s", order_id)
-            return
-
+    def broadcast_order_status(order_id, event_type, previous=None):
         # Read the final committed state, including any related writes in this transaction.
         snapshot = order_notification_snapshot(Order.objects.filter(pk=order_id)).annotate(
             owner_id=F("user_id")
@@ -137,6 +133,11 @@ class ChatService:
         if not snapshot:
             return
         owner_id = snapshot.pop("owner_id")
+        record_notifications(snapshot, previous, event_type, owner_id)
+        channel_layer = get_channel_layer()
+        if channel_layer is None:
+            logger.warning("No channel layer for order %s", order_id)
+            return
         payload = {
             "type": event_type,
             "order_id": order_id,
@@ -154,6 +155,15 @@ class ChatService:
                 async_to_sync(channel_layer.group_send)(group, event)
             except Exception:
                 logger.exception("Failed to broadcast %s for order %s to %s", event_type, order_id, group)
+
+    @staticmethod
+    def notify_inbox_read(user_id):
+        layer = get_channel_layer()
+        if layer is not None:
+            async_to_sync(layer.group_send)(
+                f"notifications_{user_id}",
+                {"type": "order_status_update", "text": '{"type":"notifications_read"}'},
+            )
                 
 class SupportChatService:
 

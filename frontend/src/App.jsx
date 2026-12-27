@@ -41,11 +41,11 @@ import CustomerSupportPage from "./pages/customer/CustomerSupportPage";
 
 // Chat
 import { UnreadProvider } from "./context/UnreadContext";
-import useOrderStatusNotifications from "./hooks/useOrderStatusNotifications";
+import useOrderStatusNotifications, { NotificationContext } from "./hooks/useOrderStatusNotifications";
 
-function OrderNotifications() {
-  useOrderStatusNotifications();
-  return null;
+function OrderNotifications({ children }) {
+  const notifications = useOrderStatusNotifications();
+  return <NotificationContext.Provider value={notifications}>{children}</NotificationContext.Provider>;
 }
 
 function App() {
@@ -56,8 +56,8 @@ function App() {
           <UnreadProvider>
             <Router>
               <SessionTimeout />
-              <OrderNotifications />
               <ToastContainer position="bottom-right" autoClose={6000} newestOnTop />
+              <OrderNotifications>
               <Routes>
               <Route path="/" element={<LandingPage />} />
 
@@ -94,6 +94,7 @@ function App() {
                 <Route path="/cart" element={<CartPage />} />
               </Route>
               </Routes>
+              </OrderNotifications>
             </Router>
           </UnreadProvider>
         </OrderProvider>

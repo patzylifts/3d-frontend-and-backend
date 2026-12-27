@@ -558,7 +558,13 @@ class OrderRecipeSnapshotTests(APITestCase):
     def test_custom_cake_checkout_has_no_standard_recipe_snapshot(self):
         CartItem.objects.create(
             cart=self.cart,
-            customization={"shape": "round", "flavor": "Vanilla Chiffon", "price": "500.00"},
+            customization={
+                "shape": "round",
+                "tier": "1 Tier Cake",
+                "size": "Bento Cake",
+                "flavor": "Vanilla Chiffon",
+                "price": "500.00",
+            },
             quantity=1,
         )
 
@@ -583,7 +589,7 @@ class OrderRecipeSnapshotTests(APITestCase):
         with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
             response = self.client.post(
                 "/api/upload-sample-cake/",
-                {"images": [SimpleUploadedFile("reference.png", png, content_type="image/png")]},
+                {**self.delivery, "images": [SimpleUploadedFile("reference.png", png, content_type="image/png")]},
                 format="multipart",
             )
 

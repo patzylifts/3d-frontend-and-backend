@@ -5,14 +5,54 @@ from rest_framework.response import Response
 
 from store.models import Order
 
+from django.db import transaction
 from django.db.models import Count, Q, OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 
-from .models import ( Conversation, SupportConversation, SupportMessage )
+from .models import ( Conversation, OrderNotification, SupportConversation, SupportMessage )
 from .services import ChatService, SupportChatService
 from .serializers import ( ConversationSerializer, MessageSerializer, SendMessageSerializer, SupportConversationDetailSerializer, SupportInboxSerializer, SupportMessageSerializer, SendSupportMessageSerializer, SupportConversationStatusSerializer )
+
+def _inbox(user):
+    admin = user.is_staff or user.is_superuser
+    rows = OrderNotification.objects.filter(recipient=user, is_admin=admin)
+    return rows if admin else rows.filter(order__user=user)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def order_notifications(request):
+    # Match the bell's existing history window. Count from the same snapshot.
+    items = [{
+        "id": row.pk, "orderId": row.order_id, "key": row.key,
+        "status": row.status, "reason": row.reason, "read": row.read,
+        "timestamp": int(row.created_at.timestamp() * 1000),
+    } for row in _inbox(request.user).order_by("-id")[:200]]
+    return Response(
+        {"items": items, "unreadCount": sum(not item["read"] for item in items)},
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def read_order_notifications(request):
+    data = request.data
+    if not isinstance(data, dict) or set(data) not in ({"id"}, {"through"}):
+        return Response({"error": "Provide a notification ID or a read-through ID."}, status=400)
+    pk = data.get("id", data.get("through"))
+    if type(pk) is not int or not 0 < pk < 2**63:
+        return Response({"error": "Invalid notification ID."}, status=400)
+    rows = _inbox(request.user)
+    get_object_or_404(rows.only("pk"), pk=pk)
+    # A notification arriving after the last fetch must remain unread.
+    selected = rows.filter(pk=pk) if "id" in data else rows.filter(pk__lte=pk)
+    if selected.filter(read=False).update(read=True):
+        transaction.on_commit(lambda: ChatService.notify_inbox_read(request.user.pk), robust=True)
+    return Response(status=204)
+
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])

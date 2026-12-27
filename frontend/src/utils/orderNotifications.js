@@ -1,129 +1,94 @@
 import { getOrderStatusLabel } from "./orderStatus.js";
 
+export function getNotificationTarget({ orderId }, role) {
+    const list = role === "admin" ? "/admin/orders" : "/orders";
+    return orderId ? `${list}/${encodeURIComponent(orderId)}` : list;
+}
+
 const label = (status) => getOrderStatusLabel(status).replace(/\b(?!for\b|the\b)\w/g, c => c.toUpperCase());
 
-function event(key, message, status) {
+function describe(key, status) {
+    if (key.startsWith("quote-") || key.startsWith("status-quote-")) return "Quotation " + label(status);
+    if (key.startsWith("delivery-")) {
+        if (status === "rescheduled") return "Delivery Rescheduled";
+        return "Delivery Change " + (status === "pending" ? "Requested" : label(status));
+    }
+    if (key.startsWith("payment-")) {
+        if (status === "paid") return "Payment Received";
+        if (status === "partial") return "Partial Payment Received";
+        return "Payment " + label(status);
+    }
+    return label(status);
+}
+
+export function createOrderNotification(row) {
+    const { orderId, key, status } = row;
+    const isNew = key === "new";
+    const order = orderId ? `Order #${orderId}` : "Order";
     let tone = "pending";
     if (["cancelled", "rejected", "declined", "failed", "expired"].includes(status)) {
         tone = "error";
     } else if (["accepted", "approved", "paid", "partial", "delivered", "completed"].includes(status)) {
         tone = "success";
     }
-    return { key, message, tone };
-}
-
-function statusEvent(order, previous) {
-    const { status } = order;
-    if (status === "awaiting_customer_response") {
-        return event("status-quote-published", "Quotation Published");
-    }
-    if (status === "awaiting_downpayment" && previous === "awaiting_customer_response") {
-        return event("status-quote-accepted", "Quotation Accepted", "accepted");
-    }
     return {
-        ...event(`status-${status}`, label(status), status),
-        reason: status === "rejected" ? order.rejection_reason?.trim() : "",
+        ...row,
+        eventKey: isNew ? `new-order-${orderId}` : `order-update-${orderId}-${key}`,
+        title: isNew ? `New ${order}` : `${order}: ${describe(key, status)}`,
+        category: key.startsWith("quote-") || key.startsWith("status-quote-") ? "Quotations" : "Orders",
+        isNew,
+        tone,
     };
 }
 
-function changes(before, order, liveStatus) {
-    const events = [];
-    const { quote_id, quote_revision, quote_status, change_id, change_status } = order;
-    // First publication and acceptance also advance the order's status.
-    const quoteAdvancedOrder = order.status !== before.status && (
-        (quote_status === "pending" && order.status === "awaiting_customer_response") ||
-        (quote_status === "accepted" && order.status === "awaiting_downpayment")
-    );
-    const quoteChanged = quote_id !== before.quote_id || quote_revision !== before.quote_revision ||
-        quote_status !== before.quote_status;
-    if (quote_status && quoteChanged && !(quoteAdvancedOrder && liveStatus === order.status)) {
-        const action = quote_status === "pending"
-            ? (quote_revision > 1 ? "Revised" : "Published")
-            : label(quote_status);
-        events.push(event(`quote-${quote_id}-${quote_revision}-${quote_status}`, `Quotation ${action}`, quote_status));
-    }
-
-    if (change_status && (change_id !== before.change_id || change_status !== before.change_status)) {
-        const action = change_status === "pending" ? "Requested" : label(change_status);
-        events.push(event(`delivery-${change_id}-${change_status}`, `Delivery Change ${action}`, change_status));
-    } else if (order.delivery_date !== before.delivery_date || order.delivery_time !== before.delivery_time) {
-        events.push(event(`delivery-${order.delivery_date}-${order.delivery_time}`, "Delivery Rescheduled"));
-    }
-
-    let payment;
-    if (order.payment_status !== before.payment_status) {
-        payment = order.payment_status;
-    } else if (order.payment_id !== before.payment_id || order.latest_payment_status !== before.latest_payment_status) {
-        payment = order.latest_payment_status;
-    }
-    // Cancelling an order also cancels its payment in the same transaction.
-    if (payment && order.status !== "cancelled") {
-        const text = { paid: "Payment Received", partial: "Partial Payment Received" };
-        events.push(event(`payment-${order.payment_id}-${payment}`, text[payment] || `Payment ${label(payment)}`, payment));
-    }
-    if (order.review_status && order.review_status !== before.review_status) {
-        events.push(event(`review-${order.review_status}`, label(order.review_status), order.review_status));
-    }
-    const previous = liveStatus ?? before.status;
-    if (order.status !== previous && !(quoteChanged && quoteAdvancedOrder)) {
-        events.push(statusEvent(order, previous));
-    }
-    return events;
-}
-
-// Keep the last successful snapshot across route changes and access-token refreshes.
-export function createOrderTracker(isAdmin, notify) {
-    const orders = new Map();
-    const liveStatuses = new Map();
+// One signed-in account owns this snapshot across routes and token refreshes.
+export function createNotificationInbox(notify, dismiss) {
+    const listeners = new Set();
+    let snapshot = { items: [], unreadCount: 0 };
     let initialized = false;
 
-    return {
-        receive({ type, order_id, status, rejection_reason, snapshot }) {
-            const id = String(order_id ?? "");
-            const before = orders.get(id);
-            if (type === "order_created") {
-                if (!isAdmin || !id || before) return;
-                orders.set(id, snapshot ?? { id, status });
-                notify(id, event("new", "New Order"));
-                return;
-            }
-            if (snapshot && String(snapshot.id) === id) {
-                if (before) {
-                    for (const update of changes(before, snapshot, liveStatuses.get(id))) notify(id, update);
-                } else if (type === "order_status") {
-                    notify(id, statusEvent(snapshot));
-                } else {
-                    notify(id, event("updated", "Order Updated"));
-                }
-                orders.set(id, snapshot);
-                liveStatuses.delete(id);
-                return;
-            }
-            // Support status-only messages from older WebSocket workers.
-            if (!status) return;
-            const previous = liveStatuses.get(id) ?? before?.status;
-            liveStatuses.set(id, status);
-            if (status === previous) return;
-            notify(id, statusEvent({ status, rejection_reason }, previous));
-        },
+    function publish(items, unreadCount) {
+        if (snapshot.unreadCount === unreadCount && items.length === snapshot.items.length &&
+            items.every((item, i) => item === snapshot.items[i])) return;
+        snapshot = { items, unreadCount };
+        listeners.forEach(listener => listener());
+    }
 
-        reconcile(rows, changedDuringRequest = new Set()) {
-            for (const row of rows) {
-                const id = String(row.id ?? "");
-                const before = orders.get(id);
-                // A socket update can arrive after the server read this row.
-                const liveStatus = liveStatuses.get(id);
-                const stale = changedDuringRequest.has(id) && (liveStatus == null || row.status !== liveStatus);
-                if (before && stale) continue;
-                if (before) {
-                    for (const update of changes(before, row, liveStatus)) notify(id, update);
-                } else if (initialized && isAdmin) {
-                    notify(id, event("new", "New Order"));
+    return {
+        getSnapshot: () => snapshot,
+        subscribe(listener) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+        reconcile({ items, unreadCount }) {
+            const previous = new Map(snapshot.items.map(item => [item.id, item]));
+            const next = items.map(row => {
+                const old = previous.get(row.id);
+                // A GET started before a successful read can still show it as unread.
+                if (old?.read && !row.read) {
+                    unreadCount--;
+                    return old;
                 }
-                orders.set(id, row);
-                if (!stale) liveStatuses.delete(id);
+                if (row.read && old && !old.read) dismiss(old.eventKey);
+                return old && old.read === row.read ? old : createOrderNotification(row);
+            });
+            if (initialized) {
+                for (let i = next.length - 1; i >= 0; i--) {
+                    if (!next[i].read && !previous.has(next[i].id)) notify(next[i]);
+                }
             }
             initialized = true;
+            publish(next, unreadCount);
+        },
+        confirmRead({ id, through }) {
+            let count = snapshot.unreadCount;
+            const items = snapshot.items.map(item => {
+                const selected = id != null ? item.id === id : item.id <= through;
+                if (item.read || !selected) return item;
+                count--;
+                return { ...item, read: true };
+            });
+            publish(items, count);
         },
     };
 }

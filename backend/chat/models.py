@@ -3,6 +3,25 @@ from django.db import models
 from django.contrib.auth.models import User
 from store.models import Order
 
+class OrderNotification(models.Model):
+    recipient = models.ForeignKey(User, on_delete=models.CASCADE)
+    is_admin = models.BooleanField()
+    order = models.ForeignKey(Order, on_delete=models.CASCADE)
+    key = models.CharField(max_length=150)
+    status = models.CharField(max_length=40, blank=True)
+    reason = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=["recipient", "is_admin", "-id"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["recipient", "is_admin", "order", "key"],
+                name="unique_order_notification_per_recipient",
+            ),
+        ]
+
 class Conversation(models.Model):
     order = models.OneToOneField(
         Order,

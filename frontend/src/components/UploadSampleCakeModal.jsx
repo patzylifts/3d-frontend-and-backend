@@ -1,12 +1,9 @@
 import { useEffect, useState } from "react";
-import { authFetch } from "../utils/auth";
 import { Image } from "lucide-react";
 
 export default function UploadSampleCakeModal({ isOpen, onClose, onSuccess }) {
-    const BASEURL = import.meta.env.VITE_DJANGO_BASE_URL;
     const [images, setImages] = useState([]);
     const [previews, setPreviews] = useState([]);
-    const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
 
     useEffect(() => {
@@ -48,40 +45,13 @@ export default function UploadSampleCakeModal({ isOpen, onClose, onSuccess }) {
         setPreviews((current) => current.filter((_, i) => i !== index));
     };
 
-    const handleUpload = async () => {
+    const proceedToCheckout = () => {
         if (!images.length) {
             setError("Please select at least one image.");
             return;
         }
 
-        setLoading(true);
-        setError("");
-
-        try {
-            const formData = new FormData();
-            images.forEach((image) => formData.append("images", image));
-
-            const res = await authFetch(`${BASEURL}/api/upload-sample-cake/`, {
-                method: "POST",
-                body: formData,
-                isFormData: true,
-            });
-
-            const data = await res.json();
-
-            if (!res.ok) {
-                console.error(data);
-                setError(data.error || JSON.stringify(data));
-                return;
-            }
-
-            onSuccess(data.order_id);
-        } catch (err) {
-            console.error(err);
-            setError("Unable to upload images.");
-        } finally {
-            setLoading(false);
-        }
+        onSuccess(images);
     };
 
     return (
@@ -131,9 +101,9 @@ export default function UploadSampleCakeModal({ isOpen, onClose, onSuccess }) {
                 </div>
 
                 <div className="border-t p-4 sm:p-5 flex flex-col-reverse sm:flex-row justify-end gap-2.5 sm:gap-3 shrink-0 bg-white">
-                    <button onClick={onClose} disabled={loading} className="w-full sm:w-auto px-5 py-2.5 sm:py-3 rounded-xl border font-bold text-stone-600 hover:bg-stone-100 transition cursor-pointer disabled:opacity-50 text-sm">Cancel</button>
-                    <button onClick={handleUpload} disabled={loading || !images.length} className="w-full sm:w-auto px-6 py-2.5 sm:py-3 rounded-xl bg-[#d67b27] text-white font-bold disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed text-sm">
-                        {loading ? "Uploading..." : `Proceed to Checkout${images.length > 1 ? ` (${images.length} images)` : ""}`}
+                    <button onClick={onClose} className="w-full sm:w-auto px-5 py-2.5 sm:py-3 rounded-xl border font-bold text-stone-600 hover:bg-stone-100 transition cursor-pointer disabled:opacity-50 text-sm">Cancel</button>
+                    <button onClick={proceedToCheckout} disabled={!images.length} className="w-full sm:w-auto px-6 py-2.5 sm:py-3 rounded-xl bg-[#d67b27] text-white font-bold disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed text-sm">
+                        {`Proceed to Checkout${images.length > 1 ? ` (${images.length} images)` : ""}`}
                     </button>
                 </div>
             </div>

@@ -9,6 +9,7 @@ import logoImg from "../assets/images/spc.png";
 import BuilderChoiceModal from "./BuilderChoiceModal";
 import UploadSampleCakeModal from "./UploadSampleCakeModal";
 import { useCustomerDialog } from "../context/CustomerDialogContext";
+import NotificationBell from "./NotificationBell";
 
 function Navbar() {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -88,6 +89,11 @@ function Navbar() {
     };
 
     const toggleMenu = () => setIsMenuOpen(!isMenuOpen);
+    // The five admin links need more room beside the centered logo.
+    const drawerOnly = isAdmin ? "min-[1120px]:hidden" : "md:hidden";
+    const inlineLinks = isAdmin
+        ? "min-[1120px]:static min-[1120px]:w-auto min-[1120px]:bg-transparent min-[1120px]:p-0 min-[1120px]:shadow-none min-[1120px]:flex-row min-[1120px]:items-center min-[1120px]:space-y-0 min-[1120px]:space-x-6 min-[1120px]:translate-x-0"
+        : "md:static md:w-auto md:bg-transparent md:p-0 md:shadow-none md:flex-row md:items-center md:space-y-0 md:space-x-6 md:translate-x-0";
 
     return (
         <>
@@ -97,7 +103,7 @@ function Navbar() {
 
                     {/* Mobile Burger Button */}
                     <button
-                        className="md:hidden flex flex-col justify-center items-center w-8 h-8 space-y-1.5 z-50 relative"
+                        className={`${drawerOnly} flex flex-col justify-center items-center w-8 h-8 space-y-1.5 z-50 relative`}
                         onClick={toggleMenu}
                         aria-label="Toggle Menu"
                     >
@@ -108,12 +114,11 @@ function Navbar() {
 
                     {/* Left Group: Links (Responsive Drawer for Mobile) */}
                     <div className={`
-                        fixed md:static top-0 left-0 bottom-0 w-64 md:w-auto bg-white md:bg-transparent p-6 md:p-0 
-                        shadow-xl md:shadow-none flex flex-col md:flex-row items-start md:items-center space-y-4 md:space-y-0 md:space-x-6
-                        transition-transform duration-300 z-40 transform
-                        ${isMenuOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}
+                        fixed top-0 left-0 bottom-0 w-64 bg-white p-6 shadow-xl flex flex-col items-start space-y-4
+                        transition-transform duration-300 z-40 transform ${inlineLinks}
+                        ${isMenuOpen ? "translate-x-0" : "-translate-x-full"}
                     `}>
-                        <div className="h-12 md:hidden"></div>
+                        <div className={`h-12 ${drawerOnly}`}></div>
 
                         {!isAdmin ? (
                             <>
@@ -231,7 +236,7 @@ function Navbar() {
                     </div>
 
                     {/* Right Actions Block */}
-                    <div className="flex items-center space-x-4 z-50">
+                    <div className="flex items-center gap-2 sm:gap-4 z-50">
                         <div className="hidden md:flex items-center space-x-5">
                             {!isLoggedIn ? (
                                 <Link to="/login" className="text-sm font-bold text-stone-600 hover:text-[#d67b27] transition-colors">Login</Link>
@@ -244,7 +249,7 @@ function Navbar() {
                                         onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
                                         className="flex items-center gap-2 text-sm font-bold text-stone-600 hover:text-[#d67b27] transition-colors"
                                     >
-                                        {isAdmin ? "Admin" : userName || "Profile"}
+                                        <span className="max-w-[24vw] truncate">{isAdmin ? "Admin" : userName || "Profile"}</span>
                                         <svg className={`w-4 h-4 transition-transform ${isProfileMenuOpen ? "rotate-180" : ""}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                                             <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.51a.75.75 0 01-1.08 0l-4.25-4.51a.75.75 0 01.02-1.06z" clipRule="evenodd" />
                                         </svg>
@@ -292,6 +297,8 @@ function Navbar() {
                             )}
                         </div>
 
+                        {isLoggedIn && <NotificationBell key={location.key} />}
+
                         {/* Cart Icon Element */}
                         {!isAdmin && (
                             <Link to="/cart" className="relative p-2 text-[#844414] hover:text-[#d67b27] transition-colors" title="View Cart">
@@ -323,9 +330,9 @@ function Navbar() {
             <UploadSampleCakeModal
                 isOpen={showUploadModal}
                 onClose={() => setShowUploadModal(false)}
-                onSuccess={(orderId) => {
+                onSuccess={(sampleImages) => {
                     setShowUploadModal(false);
-                    navigate(`/checkout?upload_order_id=${orderId}`);
+                    navigate("/checkout?upload=1", { state: { sampleImages } });
                 }}
             />
         </>
