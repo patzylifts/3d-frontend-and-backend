@@ -2,6 +2,7 @@
 import { useRef, Suspense, useState, useEffect, useLayoutEffect, Component } from "react";
 import { Canvas } from "@react-three/fiber";
 import { CakeScene, cakeRenderer, RealisticLighting } from "../components/cake/CakeStudio";
+import LightingPresets from "../components/cake/LightingPresets";
 import { OrbitControls } from "@react-three/drei";
 import CustomizedDecorations from "../components/cake/CustomizedDecorations";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -1268,6 +1269,7 @@ function BuildBentoContent() {
 
     const navigate = useNavigate();
     const [autoSpin, setAutoSpin] = useState(false);
+    const [lightingPreset, setLightingPreset] = useState("studio-neutral");
     const [isCakeReady, setIsCakeReady] = useState(false);
     const cakeAsset = cakeBaseId(form, selectedTierIndex, designStyle);
     useEffect(() => {
@@ -1372,7 +1374,7 @@ function BuildBentoContent() {
                                         );
                                     }}
                                 >
-                                    <RealisticLighting />
+                                    <RealisticLighting preset={lightingPreset} />
 
                                     <Suspense fallback={<TierLoadingFallback key={cakeAsset} selectedTierIndex={selectedTierIndex} onReady={setIsCakeReady} />}>
                                         <CakeScene
@@ -1404,6 +1406,7 @@ function BuildBentoContent() {
                         <div className="cake-view-instruction absolute top-4 left-1/2 -translate-x-1/2 z-30 bg-[#FFFDF9]/90 backdrop-blur border border-[#E6CCA2] px-4 py-1.5 rounded-full text-[11px] font-medium text-[#A05A2C] shadow-sm select-none pointer-events-none tracking-wide uppercase whitespace-nowrap flex items-center gap-1.5">
                             <MousePointer className="w-3.5 h-3.5" /> Drag to rotate · Scroll to zoom
                         </div>}
+                        <LightingPresets value={lightingPreset} onChange={setLightingPreset} />
                         <CakeCompass
                             cakeGroupRef={cakeGroupRef}
                             controlsRef={orbitControlsRef}

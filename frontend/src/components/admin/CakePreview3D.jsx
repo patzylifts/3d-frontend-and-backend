@@ -3,6 +3,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { CakeScene, cakeRenderer, RealisticLighting } from "../cake/CakeStudio";
+import LightingPresets from "../cake/LightingPresets";
 import { CustomizationProvider, useCustomization } from "../../contexts/Customization";
 import { cakeBaseId, preloadCakeAsset } from "../cake/cakeAssets";
 import { ToppingDragProvider } from "../ToppingDragControls";
@@ -23,6 +24,7 @@ function InteractiveCakePreview() {
         for (const id of assets) if (id !== "floral") preloadCakeAsset(id);
     }, [form, selectedTierIndex, designStyle, selectedDecorations, singleCandle, numberCandle, chocolate, cherry, nuts, balls, sprinkles]);
     const [isReady, setIsReady] = useState(false);
+    const [lightingPreset, setLightingPreset] = useState("studio-neutral");
     const cakeGroupRef = useRef(null);
     const controlsRef = useRef(null);
 
@@ -40,7 +42,7 @@ function InteractiveCakePreview() {
                 </div>
             )}
             <Canvas frameloop="demand" dpr={[1, 1.5]} {...cakeRenderer}>
-                <RealisticLighting />
+                <RealisticLighting preset={lightingPreset} />
                 <Suspense fallback={null}>
                     <CakeScene selectedTierIndex={selectedTierIndex} cakeGroupRef={cakeGroupRef}
                         controlsRef={controlsRef} onReady={setIsReady} readOnlyToppings />
@@ -55,6 +57,7 @@ function InteractiveCakePreview() {
                     target={[0, 1.2, 0]}
                 />
             </Canvas>
+            <LightingPresets preview value={lightingPreset} onChange={setLightingPreset} />
         </div>
     );
 }
