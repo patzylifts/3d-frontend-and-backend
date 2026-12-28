@@ -500,7 +500,7 @@ export default function Logistics({
 
     return (
         <>
-            <section className="rounded-2xl border border-[#EADFCF] bg-white p-4 shadow-xs sm:p-6">
+            <section id="order-timeline" className="scroll-mt-24 rounded-2xl border border-[#EADFCF] bg-white p-4 shadow-xs sm:p-6">
                 <h2 className="flex items-center gap-2 text-lg font-black text-[#542E19]">
                     <ListTree size={20} className="text-[#A25A25]" aria-hidden />Order Timeline
                 </h2>

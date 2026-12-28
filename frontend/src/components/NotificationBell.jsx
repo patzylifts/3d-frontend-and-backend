@@ -130,7 +130,10 @@ export default function NotificationBell() {
                 aria-label="Notifications"
                 aria-expanded={open}
                 aria-controls={open ? "order-notifications" : undefined}
-                onClick={() => setOpen(value => !value)}
+                onClick={() => {
+                    if (!open) notifications.refresh();
+                    setOpen(value => !value);
+                }}
                 className="flex cursor-pointer rounded-full p-2 text-[#844414] transition-colors hover:bg-[#fff8ef] hover:text-[#d67b27] aria-expanded:bg-[#fff3e3]"
             >
                 <span className="relative">

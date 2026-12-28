@@ -1,0 +1,29 @@
+#toast-layer {
+    --toast-gap: clamp(12px, 2vw, 24px);
+}
+
+body:has(#order-chat-toggle) #toast-layer {
+    --toast-bottom: 5.5rem;
+}
+
+/* The inbox queue waits while the open Bell occupies the lower right corner. */
+@media (max-height: 880px) {
+    body:has(#order-notifications) #toast-layer {
+        display: none;
+    }
+}
+
+#toast-layer .tastie-toast {
+    color: #542e19;
+    --shadow: drop-shadow(0 4px 14px rgb(84 46 25 / 18%));
+}
+
+#toast-layer .tastie-pill,
+#toast-layer .tastie-toast-body {
+    box-shadow: inset 0 0 0 1px #e6cca2;
+}
+
+#toast-layer .tastie-toast-copy p {
+    color: #694632;
+    opacity: 1;
+}

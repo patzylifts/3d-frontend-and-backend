@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Cake, ChevronDown, ChevronLeft, ChevronRight, Layers, Paintbrush, RotateCcw, Save, Search, SlidersHorizontal, Sparkles, Wheat } from "lucide-react";
-import { toast } from "react-toastify";
+import { toast } from "../../utils/toast";
 
 const url = `${import.meta.env.VITE_DJANGO_BASE_URL}/api/admin/custom-pricing/`;
 const tabs = [

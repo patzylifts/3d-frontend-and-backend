@@ -56,8 +56,8 @@ export function OrderHeader({ order, onBack, admin }) {
     </header>;
 }
 
-function Section({ icon: Icon, title, admin, children }) {
-    return <section className={card}>
+function Section({ id, icon: Icon, title, admin, children }) {
+    return <section id={id} className={id ? card + " scroll-mt-24" : card}>
         <h2 className={`mb-5 flex items-center gap-2 border-b border-[#EEE6DA] pb-4 ${admin ? "font-black" : "text-lg font-bold"}`}>
             <Icon size={21} className="shrink-0 text-[#A25A25]" aria-hidden />{title}
         </h2>
@@ -143,7 +143,7 @@ export function DeliveryDetails({ order, admin, children }) {
     ];
     if (admin) fields.push(["Customer email", order.customer_email]);
     if (order.order_notes) fields.push([admin ? "Special Instructions" : "Your Notes", order.order_notes]);
-    return <Section admin={admin} icon={Truck} title="Delivery Details">
+    return <Section id="delivery-details" admin={admin} icon={Truck} title="Delivery Details">
         <dl className="grid grid-cols-2 gap-4 rounded-xl border border-[#EEE6DA] bg-[#FCF9F3] p-4">
             {fields.map(([label, value], i) => <div key={label} className={i >= 4 ? "col-span-full" : ""}>
                 <dt className={`text-stone-600 ${admin ? "text-sm" : "text-xs font-bold uppercase tracking-wider"}`}>{label}</dt>

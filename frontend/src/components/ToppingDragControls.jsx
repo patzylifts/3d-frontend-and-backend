@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { HandGrab } from "lucide-react";
-import { toast } from "react-toastify";
+import { toast } from "../utils/toast";
 import * as THREE from "three";
 import { getToppingCollisionBox, getTransformedToppingBox } from "../utils/toppingDragPlacement";
 import { createToppingDragController } from "../utils/toppingDragController.js";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createNotificationInbox, createOrderNotification, getNotificationTarget } from "../src/utils/orderNotifications.js";
+import { createNotificationInbox, createOrderNotification, getNotificationTarget, orderSignature } from "../src/utils/orderNotifications.js";
 
 function setup() {
     const messages = [];
@@ -28,6 +28,110 @@ test("notification links use the recipient's order details or list when the ID i
         assert.equal(getNotificationTarget({ orderId: "211" }, role), `${list}/211`);
         assert.equal(getNotificationTarget({}, role), list);
     }
+});
+
+test("order actions target a section appropriate to the recipient", () => {
+    const target = (key, status, role = "customer") => getNotificationTarget({ orderId: 224, key, status }, role);
+    assert.equal(target("status-awaiting_downpayment", "awaiting_downpayment"), "/orders/224#complete-downpayment");
+    assert.equal(target("payment-2-pending", "pending"), "/orders/224#complete-downpayment");
+    assert.equal(target("quote-1-2-pending", "revised"), "/orders/224#quotation");
+    assert.equal(target("status-cancelled", "cancelled"), "/orders/224#order-timeline");
+    assert.equal(target("delivery-2-approved", "approved"), "/orders/224#delivery-details");
+    assert.equal(target("delivery-2-pending", "pending", "admin"), "/admin/orders/224#delivery-details");
+    assert.equal(target("quote-1-2-accepted", "accepted", "admin"), "/admin/orders/224#quotation");
+    assert.equal(target("new", "", "admin"), "/admin/orders/224");
+    assert.equal(target("payment-2-paid", "paid", "admin"), "/admin/orders/224");
+});
+
+const waiting = { id: 4, orderId: 224, key: "status-awaiting_downpayment", status: "awaiting_downpayment", timestamp: 1000, read: false };
+const stopped = { ...waiting, id: 5, key: "status-cancelled", status: "cancelled", timestamp: 2000 };
+
+test("a cancellation supersedes the old action and dismisses its toast once", () => {
+    const { inbox, sync, messages, dismissed } = setup();
+    sync();
+    sync(waiting);
+    sync(stopped, waiting);
+    sync(stopped, waiting);
+    assert.deepEqual(messages, ["Order #224: Awaiting Downpayment", "Order #224: Cancelled"]);
+    assert.deepEqual(dismissed, [createOrderNotification(waiting).eventKey]);
+    assert.deepEqual(inbox.getSnapshot().items.map(item => item.status), ["cancelled"]);
+    assert.equal(inbox.getSnapshot().unreadCount, 1);
+});
+
+test("a saved baseline alerts once for offline changes and never replays old orders", () => {
+    const storage = new Map();
+    const messages = [];
+    const start = key => createNotificationInbox(item => messages.push(item.title), () => {}, {
+        storageKey: key, storage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) },
+    });
+    const sync = (key, row) => start(key).reconcile({ items: [row] }, [{ id: 224, status: row.status }]);
+    sync("customer-1", waiting);
+    sync("customer-1", stopped);
+    sync("customer-1", stopped);
+    sync("admin-1", stopped);
+    assert.deepEqual(messages, ["Order #224: Cancelled"]);
+});
+
+test("fresh order data supersedes a stale inbox before the event arrives", () => {
+    const { inbox, sync, messages } = setup();
+    sync({ ...waiting, read: true });
+    inbox.reconcileOrder({ id: 224, status: "CANCELLED", payment_status: "cancelled" });
+    const snapshot = inbox.getSnapshot();
+    assert.equal(snapshot.items[0].tone, "error");
+    assert.equal(snapshot.unreadCount, 1);
+    assert.ok(snapshot.items[0].timestamp > waiting.timestamp);
+    sync(stopped, waiting);
+    assert.deepEqual(messages, ["Order #224: Cancelled"]);
+});
+
+test("the same inbox ID can change status, and a pending payment remains actionable", () => {
+    const { inbox, sync, messages } = setup();
+    sync(waiting);
+    sync({ ...waiting, status: "CANCELLED", timestamp: 4000 });
+    assert.deepEqual(messages, ["Order #224: Cancelled"]);
+    assert.equal(inbox.getSnapshot().items[0].timestamp, 4000);
+    inbox.reconcile({ items: [{ ...created, key: "payment-7-pending", status: "pending" }] },
+        [{ id: 211, status: "pending_review", payment_status: "pending" }]);
+    assert.equal(inbox.getSnapshot().items[0]?.status, "pending");
+});
+
+test("comparing order details with a poll uses the latest payment, published revision and delivery request", () => {
+    const order = { id: 224, status: "Awaiting Downpayment", payment_status: "pending", review_status: "approved",
+        downpayment_status: "pending", updated_at: "2026-12-27T10:00:00Z" };
+    const details = orderSignature({
+        ...order,
+        payments: [{ id: 1, status: "expired" }, { id: 2, status: "pending" }],
+        quotations: [{ id: 6, revision_number: 2, status: "accepted" }, { id: 7, revision_number: 3, status: "draft" }],
+        delivery_change_requests: [{ id: 2, status: "approved" }, { id: 1, status: "declined" }],
+    });
+    const poll = { ...order, status: "awaiting_downpayment", payment_id: 2, latest_payment_status: "pending",
+        quote_id: 6, quote_revision: 2, quote_status: "accepted", change_id: 2, change_status: "approved" };
+    assert.deepEqual(details, orderSignature(poll));
+    for (const field of ["payment_status", "downpayment_status", "review_status", "quote_status", "change_status", "updated_at"]) {
+        assert.notDeepEqual(details, orderSignature({ ...poll, [field]: "changed" }));
+    }
+    assert.notDeepEqual(details, orderSignature({ ...poll, quote_revision: 3 }));
+});
+
+test("a late read for the old payment request cannot clear the replacement cancellation", () => {
+    const { inbox, sync } = setup();
+    sync(waiting);
+    inbox.reconcileOrder({ id: 224, status: "cancelled" });
+    inbox.confirmRead({ id: waiting.id }, createOrderNotification(waiting).eventKey);
+    assert.equal(inbox.getSnapshot().unreadCount, 1);
+});
+
+test("customer history excludes admin new orders even when storage is unavailable", () => {
+    const messages = [];
+    const fail = () => { throw Error("Storage disabled"); };
+    const inbox = createNotificationInbox(item => messages.push(item.title), () => {}, {
+        role: "customer", storageKey: "customer-1", storage: { getItem: fail, setItem: fail },
+    });
+    inbox.reconcile({ items: [] });
+    inbox.reconcile({ items: [cancelled, created] });
+    inbox.reconcile({ items: [cancelled, created] });
+    assert.equal(inbox.getSnapshot().unreadCount, 1);
+    assert.deepEqual(messages, ["Order #211: Cancelled"]);
 });
 
 test("opening a second device restores backend history without replaying old toasts", () => {

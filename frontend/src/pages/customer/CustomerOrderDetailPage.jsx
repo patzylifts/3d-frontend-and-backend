@@ -1,6 +1,7 @@
 // src/pages/customer/CustomerOrderDetailPage.jsx | DO NOT REMOVE THIS!!!
 import { useEffect, useState } from "react";
-import { useLocation, useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
+import useOrderNotificationTarget from "../../hooks/useOrderNotificationTarget";
 import { authFetch } from "../../utils/auth";
 import { CancelOrder, DeliveryDetails, OrderedItems, OrderHeader, OrderSummary } from "../../components/OrderDetails";
 import { CustomCakeModal } from "../../components/admin/CustomCakeModal";
@@ -16,7 +17,6 @@ import DeliveryChangeRequestModal from "../../components/customer/DeliveryChange
 export default function CustomerOrderDetailPage() {
     const BASEURL = import.meta.env.VITE_DJANGO_BASE_URL;
     const { id } = useParams();
-    const { key: locationKey } = useLocation();
     const navigate = useNavigate();
     const { showAlert, showConfirm } = useCustomerDialog();
     const [order, setOrder] = useState(null);
@@ -40,9 +40,9 @@ export default function CustomerOrderDetailPage() {
             (Number(value) + Number.EPSILON) * 100
         ) / 100;
 
-    const fetchOrder = async () => {
+    const fetchOrder = async ({ signal, background } = {}) => {
         try {
-            const res = await authFetch(`${BASEURL}/api/orders/customer/orders/${id}/`);
+            const res = await authFetch(`${BASEURL}/api/orders/customer/orders/${id}/`, { signal, cache: "no-store" });
 
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
@@ -50,7 +50,9 @@ export default function CustomerOrderDetailPage() {
             }
 
             const data = await res.json();
+            if (signal?.aborted) return;
             setOrder(data);
+            setError(null);
 
             const totalPaid = Number(data.total_paid);
             const remaining = Number(data.remaining_balance);
@@ -62,18 +64,16 @@ export default function CustomerOrderDetailPage() {
                     )
                     : Math.min(remaining, 0.01);
 
-            setPayAmount(min);
-
+            if (!background || data.remaining_balance !== order?.remaining_balance) setPayAmount(min);
+            return data;
         } catch (err) {
-            setError(err.message);
+            if (!signal?.aborted && !background) setError(err.message);
         } finally {
-            setLoading(false);
+            if (!signal?.aborted) setLoading(false);
         }
     };
 
-    useEffect(() => {
-        fetchOrder();
-    }, [id, locationKey]);
+    useOrderNotificationTarget(id, order, fetchOrder);
 
     useEffect(() => {
         const params = new URLSearchParams(
@@ -519,7 +519,7 @@ export default function CustomerOrderDetailPage() {
                             </div>
                         </DeliveryDetails>
                         {showPaymentCard && (
-                            <div className="bg-white border-2 border-[#d67b27]/80 rounded-2xl p-6 shadow-sm space-y-4 relative overflow-hidden">
+                            <div id={order.total_paid == 0 ? "complete-downpayment" : undefined} className="scroll-mt-24 bg-white border-2 border-[#d67b27]/80 rounded-2xl p-6 shadow-sm space-y-4 relative overflow-hidden">
                                 <div className="absolute top-0 left-0 right-0 h-1.5 bg-[#d67b27]" />
 
                                 <h3 className="text-lg font-bold text-[#844414]">{order.total_paid == 0 ? "Complete Downpayment" : "Complete Remaining Balance"}</h3>

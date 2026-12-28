@@ -1,8 +1,7 @@
 // src/App.jsx
 import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
-import { ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
-import "./styles/order-status-toast.css";
+import { Toaster } from "tastie";
+import "./styles/toast.css";
 import { CartProvider } from "./context/CartContext";
 import { OrderProvider } from "./context/OrderContext";
 import { CustomerDialogProvider } from "./context/CustomerDialogContext";
@@ -56,7 +55,10 @@ function App() {
           <UnreadProvider>
             <Router>
               <SessionTimeout />
-              <ToastContainer position="bottom-right" autoClose={6000} newestOnTop />
+              <div id="toast-layer" className="relative z-[1000000]">
+                <Toaster position="bottom-right" fill="#fcf8ee" duration={6000}
+                  offset={{ right: "var(--toast-gap)", left: "var(--toast-gap)", bottom: "var(--toast-bottom, var(--toast-gap))" }} />
+              </div>
               <OrderNotifications>
               <Routes>
               <Route path="/" element={<LandingPage />} />

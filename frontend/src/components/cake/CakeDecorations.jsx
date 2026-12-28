@@ -2,7 +2,7 @@ import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef } from
 import { useFrame, useThree } from "@react-three/fiber";
 import DecorationTransform from "./DecorationTransform";
 import * as THREE from "three";
-import { toast } from "react-toastify";
+import { toast } from "../../utils/toast";
 import { BUTTERFLY_COLORS, DECORATION_OPTIONS, giftBoxColor, roseColor, TOPPER_DECORATION_IDS, TOPPING_SIZES, useCustomization } from "../../contexts/Customization";
 import { useToppingDragStore } from "../ToppingDragControls";
 import { getTransformedToppingBox } from "../../utils/toppingDragPlacement";

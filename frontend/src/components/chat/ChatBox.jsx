@@ -374,6 +374,8 @@ export default function ChatBox({
         <>
             {/* Floating Toggle Button */}
             <button
+                id="order-chat-toggle"
+                aria-expanded={isOpen}
                 onClick={async () => {
                     const opening = !isOpen;
                     setIsOpen(opening);
@@ -389,6 +391,8 @@ export default function ChatBox({
             </button>
 
             <div
+                id={!isAdmin && currentQuotation ? "quotation" : undefined}
+                data-order-chat="true"
                 className={`fixed top-20 bottom-0 right-0 bg-white border-l shadow-2xl z-30 flex flex-col transition-transform duration-300 ${isOpen ? "translate-x-0 w-full md:w-[380px]" : "translate-x-full w-full md:w-[380px]"}`}
             >
                 <div className="flex flex-col h-full min-h-0">

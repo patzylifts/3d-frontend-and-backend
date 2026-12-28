@@ -1,6 +1,7 @@
 // src/pages/admin/AdminOrderDetailPage.jsx
-import { useEffect, useState } from "react";
-import { useLocation, useParams, useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import useOrderNotificationTarget from "../../hooks/useOrderNotificationTarget";
 import { authFetch } from "../../utils/auth";
 import { CancelOrder, DeliveryDetails, OrderedItems, OrderHeader, OrderSummary } from "../../components/OrderDetails";
 import { CustomCakeModal } from "../../components/admin/CustomCakeModal";
@@ -17,7 +18,6 @@ import AdminDeliveryChangeRequests from "../../components/admin/AdminDeliveryCha
 export default function AdminOrderDetailPage() {
     const BASEURL = import.meta.env.VITE_DJANGO_BASE_URL;
     const { id } = useParams();
-    const { key: locationKey } = useLocation();
     const navigate = useNavigate();
 
     const [order, setOrder] = useState(null);
@@ -54,23 +54,25 @@ export default function AdminOrderDetailPage() {
         await fetchOrder();
     };
 
-    const fetchOrder = async () => {
+    const fetchOrder = async ({ signal, background } = {}) => {
         try {
-            const res = await authFetch(`${BASEURL}/api/orders/admin/orders/${id}/`);
+            const res = await authFetch(`${BASEURL}/api/orders/admin/orders/${id}/`, { signal, cache: "no-store" });
             if (!res.ok) throw new Error("Failed to fetch order");
             const data = await res.json();
-            setOrder(data);
+            if (signal?.aborted) return;
+            // The inventory editor resets when the items array changes.
+            setOrder(previous => background && JSON.stringify(previous?.items) === JSON.stringify(data.items)
+                ? { ...data, items: previous.items } : data);
+            setError(null);
+            return data;
         } catch (err) {
-            setError(err.message);
+            if (!signal?.aborted && !background) setError(err.message);
         } finally {
-            setLoading(false);
+            if (!signal?.aborted) setLoading(false);
         }
     };
 
-    useEffect(() => {
-        window.scrollTo(0, 0);
-        fetchOrder();
-    }, [id, locationKey]);
+    useOrderNotificationTarget(id, order, fetchOrder);
 
     const isUploadedCake = order?.items.some(
         (item) => item.customization?.uploaded_cake
@@ -176,7 +178,7 @@ export default function AdminOrderDetailPage() {
                             )}
                         </OrderSummary>
                         {isUploadedCake && (
-                            <div className="min-w-0">
+                            <div id="quotation" className="min-w-0 scroll-mt-24">
                                 <AdminQuotationPanel
                                     orderId={order.id}
                                     status={order.status}

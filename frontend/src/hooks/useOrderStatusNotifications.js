@@ -1,10 +1,10 @@
 import { createContext, createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
-import { toast } from "react-toastify";
+import { createToastQueue, toast } from "../utils/toast";
 import { Bell, CircleAlert, CircleCheck, ShoppingBag } from "lucide-react";
 import { jwtDecode } from "jwt-decode";
 import { authFetch, getAccessToken } from "../utils/auth";
-import { createNotificationInbox, getNotificationTarget } from "../utils/orderNotifications";
+import { createNotificationInbox, getNotificationTarget, onWindowReturn } from "../utils/orderNotifications";
 
 export const NotificationContext = createContext(null);
 
@@ -23,25 +23,13 @@ export function notificationIcon({ isNew, tone }) {
     return createElement(Icon, { "aria-hidden": true, color, size: 18, strokeWidth: 2.5 });
 }
 
-function showOrderToast(item, openNotification, active) {
-    const { eventKey: toastId, title, tone, reason } = item;
-    const content = reason
-        ? createElement("div", { className: "order-status-toast__content" },
-            createElement("strong", null, title),
-            createElement("p", { className: "order-status-toast__reason" }, `Reason: ${reason}`))
-        : title;
-
-    active.add(toastId);
-    toast(content, {
-        toastId,
-        role: "button",
-        onClick: () => openNotification(item),
-        onClose: () => active.delete(toastId),
-        type: tone === "pending" ? "default" : tone,
-        icon: notificationIcon(item),
-        className: `order-status-toast order-status-toast--${tone}`,
-        progressClassName: `order-status-toast__progress--${tone}`,
-        autoClose: 6000,
+function showOrderToast(item, openNotification) {
+    const { eventKey, title, tone, reason } = item;
+    toast[tone === "pending" ? "info" : tone](title, {
+        toastId: eventKey,
+        shortTitle: "Order update",
+        message: reason ? `Reason: ${reason}` : undefined,
+        action: { label: "View Order", onClick: () => openNotification(item) },
     });
 }
 
@@ -59,6 +47,7 @@ export default function useOrderStatusNotifications() {
     const [accessToken, setAccessToken] = useState(getAccessToken);
     const navigate = useNavigate();
     const navigateRef = useRef(navigate);
+    const refreshRef = useRef(null);
     useEffect(() => { navigateRef.current = navigate; }, [navigate]);
 
     useEffect(() => {
@@ -76,58 +65,44 @@ export default function useOrderStatusNotifications() {
     const userId = user?.user_id ?? user?.sub ?? user?.username;
     const role = isAdmin ? "admin" : "customer";
     const session = useMemo(() => {
-        const active = new Set();
+        const alerts = createToastQueue();
         const inbox = createNotificationInbox(item => {
-            if (!active.has(item.eventKey) && !toast.isActive(item.eventKey)) {
-                showOrderToast(item, openNotification, active);
-            }
-        }, key => {
-            if (active.has(key)) toast.dismiss(key);
-        });
+            alerts.add(item.eventKey, () => showOrderToast(item, openNotification));
+        }, alerts.dismiss, { role, storageKey: userId == null ? null : `order-notifications:${role}:${userId}` });
 
         async function markRead(item) {
-            if (item) toast.dismiss(item.eventKey);
-            else active.forEach(id => toast.dismiss(id));
+            if (item) alerts.dismiss(item.eventKey);
+            else alerts.clear();
             const { items, unreadCount } = inbox.getSnapshot();
             if (!unreadCount || item?.read) return;
-            const selection = item ? { id: item.id } : { through: items[0].id };
+            const selection = item ? { id: item.id } : { through: Math.max(...items.map(row => row.id)) };
             try {
                 const response = await authFetch(inboxUrl + "read/", {
                     method: "POST",
                     body: JSON.stringify(selection),
                 });
-                if (response.ok) inbox.confirmRead(selection);
+                if (response.ok) inbox.confirmRead(selection, item?.eventKey);
             } catch {
                 // An unconfirmed read stays available for retry.
             }
         }
 
         function openNotification(item) {
-            markRead(item);
+            const current = inbox.getSnapshot().items.find(row => row.eventKey === item.eventKey);
+            if (!current) return;
+            markRead(current);
+            refreshRef.current?.();
             const target = getNotificationTarget(item, role);
             // Both detail views reload on a new location key, including same-path replacements.
-            navigateRef.current(target, { replace: window.location.pathname.replace(/\/$/, "") === target });
+            navigateRef.current(target, { replace: window.location.pathname.replace(/\/$/, "") === target.split("#")[0] });
         }
 
-        return { userId, active, inbox, openNotification, markAllRead: () => markRead() };
+        return { userId, alerts, inbox, openNotification, markAllRead: () => markRead() };
     }, [userId, role]);
 
     const inbox = useSyncExternalStore(session.inbox.subscribe, session.inbox.getSnapshot);
 
-    useEffect(() => {
-        if (session.userId == null) return;
-        // Toastify already gives each toast tabIndex=0 and stops clicks on its close button.
-        const activate = (event) => {
-            if (!session.active.has(event.target.id) || !["Enter", " "].includes(event.key)) return;
-            event.preventDefault();
-            event.target.click();
-        };
-        window.addEventListener("keydown", activate);
-        return () => {
-            window.removeEventListener("keydown", activate);
-            session.active.forEach(id => toast.dismiss(id));
-        };
-    }, [session]);
+    useEffect(() => session.alerts.clear, [session]);
 
     useEffect(() => {
         if (session.userId == null) return;
@@ -142,7 +117,7 @@ export default function useOrderStatusNotifications() {
         let reconnectAttempts = 0;
         let request;
         let refreshPending = false;
-        const poll = async () => {
+        const poll = async (liveOrder) => {
             if (disposed || getAccessToken() !== accessToken) return;
             if (request) {
                 refreshPending = true;
@@ -151,10 +126,14 @@ export default function useOrderStatusNotifications() {
             request = new AbortController();
             const timeout = window.setTimeout(() => request.abort(), POLL_INTERVAL);
             try {
-                const response = await authFetch(inboxUrl, { signal: request.signal, cache: "no-store" });
+                const options = { signal: request.signal, cache: "no-store" };
+                const snapshots = liveOrder?.id ? [liveOrder] :
+                    authFetch(`${baseUrl}/api/orders/${role}/orders/?notifications=1`, options)
+                        .then(response => response.ok ? response.json() : []).catch(() => []);
+                const [response, orders] = await Promise.all([authFetch(inboxUrl, options), snapshots]);
                 if (!response.ok) return;
                 const data = await response.json();
-                if (!disposed && Array.isArray(data.items)) session.inbox.reconcile(data);
+                if (!disposed && Array.isArray(data.items)) session.inbox.reconcile(data, Array.isArray(orders) ? orders : []);
             } catch {
                 // Retain the previous snapshot until the next successful request.
             } finally {
@@ -175,7 +154,7 @@ export default function useOrderStatusNotifications() {
                 if (update?.type === "notifications_read") return poll();
                 if (!["order_status", "order_created", "order_update"].includes(update?.type)) return;
                 if (update.type === "order_created" && !isAdmin) return;
-                poll();
+                poll(update.snapshot);
                 if (update.type !== "order_update") {
                     window.dispatchEvent(new CustomEvent("order:status", { detail: update }));
                 }
@@ -238,13 +217,15 @@ export default function useOrderStatusNotifications() {
             connect();
         }, 0);
         const interval = window.setInterval(poll, POLL_INTERVAL);
-        window.addEventListener("focus", poll);
+        refreshRef.current = poll;
+        const stopResume = onWindowReturn(poll);
         window.addEventListener("online", poll);
 
         return () => {
             disposed = true;
             window.clearInterval(interval);
-            window.removeEventListener("focus", poll);
+            refreshRef.current = null;
+            stopResume();
             window.removeEventListener("online", poll);
             request?.abort();
             window.clearTimeout(startTimer);
@@ -254,10 +235,12 @@ export default function useOrderStatusNotifications() {
                 socket.close(1000, "Notification listener removed");
             }
         };
-    }, [accessToken, isAdmin, session]);
+    }, [accessToken, isAdmin, role, session]);
 
     return userId == null ? null : {
         ...inbox,
+        refresh: () => refreshRef.current?.(),
+        reconcileOrder: session.inbox.reconcileOrder,
         openNotification: session.openNotification,
         markAllRead: session.markAllRead,
     };
