@@ -12,9 +12,10 @@ from decimal import Decimal, InvalidOperation
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Sum
-from django.http import JsonResponse
+from django.http import Http404, HttpResponseRedirect, JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET
 
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -80,6 +81,46 @@ def get_frontend_url():
         "FRONTEND_BASE_URL",
         "http://localhost:5173"
     ).rstrip("/")
+
+
+def get_checkout_return_urls(order_id):
+    redirect_base_url = getattr(
+        settings,
+        "PAYMONGO_REDIRECT_BASE_URL",
+        "",
+    ).rstrip("/")
+
+    if redirect_base_url:
+        return (
+            f"{redirect_base_url}/api/payments/{order_id}/return/success/",
+            f"{redirect_base_url}/api/payments/{order_id}/return/cancel/",
+        )
+
+    frontend_url = get_frontend_url()
+    return (
+        f"{frontend_url}/orders/{order_id}?checkout=returned",
+        f"{frontend_url}/orders/{order_id}?checkout=cancelled",
+    )
+
+
+def _checkout_return_redirect(order_id, checkout_status):
+    if not Order.objects.filter(pk=order_id).exists():
+        raise Http404("Order not found.")
+
+    frontend_url = get_frontend_url()
+    return HttpResponseRedirect(
+        f"{frontend_url}/orders/{order_id}?checkout={checkout_status}"
+    )
+
+
+@require_GET
+def checkout_success_return(request, order_id):
+    return _checkout_return_redirect(order_id, "returned")
+
+
+@require_GET
+def checkout_cancel_return(request, order_id):
+    return _checkout_return_redirect(order_id, "cancelled")
 
 
 @api_view(["POST"])
@@ -244,7 +285,7 @@ def create_checkout_session(request, order_id):
                     idempotency_key=uuid.uuid4().hex,
                 )
 
-        frontend_url = get_frontend_url()
+        success_url, cancel_url = get_checkout_return_urls(order.id)
 
         line_items = [
             {
@@ -277,13 +318,9 @@ def create_checkout_session(request, order_id):
                         "gcash"
                     ],
 
-                    "success_url":
-                        f"{frontend_url}/orders/{order.id}"
-                        "?checkout=returned",
+                    "success_url": success_url,
 
-                    "cancel_url":
-                        f"{frontend_url}/orders/{order.id}"
-                        "?checkout=cancelled",
+                    "cancel_url": cancel_url,
 
                     "reference_number":
                         f"ORDER-{order.id}-PAYMENT-{payment.id}",

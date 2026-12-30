@@ -61,6 +61,11 @@ FRONTEND_BASE_URL = os.getenv(
     "http://localhost:5173",
 ).rstrip("/")
 
+PAYMONGO_REDIRECT_BASE_URL = os.getenv(
+    "PAYMONGO_REDIRECT_BASE_URL",
+    "",
+).rstrip("/")
+
 # ========PAYMONGO========
 
 PAYMONGO_SECRET_KEY = os.getenv("PAYMONGO_SECRET_KEY")
