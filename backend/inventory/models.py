@@ -228,6 +228,50 @@ class BuilderRecipeRequirement(models.Model):
         ]
 
 
+class CustomCakeRecipePreset(models.Model):
+    """Reusable internal recipe for reference-image cake orders."""
+    name = models.CharField(max_length=180, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+
+    def __str__(self):
+        return self.name
+
+
+class CustomCakeRecipeRequirement(models.Model):
+    preset = models.ForeignKey(
+        CustomCakeRecipePreset,
+        related_name="requirements",
+        on_delete=models.CASCADE,
+    )
+    inventory_item = models.ForeignKey(
+        InventoryItem,
+        related_name="custom_cake_recipe_requirements",
+        on_delete=models.PROTECT,
+    )
+    required_quantity = models.DecimalField(
+        max_digits=14,
+        decimal_places=3,
+        validators=[MinValueValidator(0)],
+    )
+
+    class Meta:
+        ordering = ["inventory_item__name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["preset", "inventory_item"],
+                name="unique_custom_cake_preset_inventory_requirement",
+            ),
+            models.CheckConstraint(
+                condition=Q(required_quantity__gt=0),
+                name="custom_cake_requirement_quantity_positive",
+            ),
+        ]
+
+
 class OrderItemInventoryStatus(models.Model):
     class State(models.TextChoices):
         NEEDS_SETUP = "needs_setup", "Needs inventory setup"
@@ -327,6 +371,10 @@ class LowStockNotificationSettings(models.Model):
 
 
 class LowStockAlert(models.Model):
+    class AlertType(models.TextChoices):
+        LOW_STOCK = "low_stock", "Low stock"
+        RECOVERY = "recovery", "Stock recovered"
+
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         SENDING = "sending", "Sending"
@@ -343,6 +391,7 @@ class LowStockAlert(models.Model):
         related_name="low_stock_alert",
         on_delete=models.PROTECT,
     )
+    alert_type = models.CharField(max_length=16, choices=AlertType.choices, default=AlertType.LOW_STOCK)
     cycle = models.PositiveIntegerField()
     item_name = models.CharField(max_length=150)
     remaining_quantity = models.DecimalField(max_digits=14, decimal_places=3)
@@ -362,7 +411,7 @@ class LowStockAlert(models.Model):
         ordering = ["-created_at", "-id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["inventory_item", "cycle"],
+                fields=["inventory_item", "cycle", "alert_type"],
                 name="unique_inventory_low_stock_alert_cycle",
             ),
         ]

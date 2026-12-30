@@ -66,7 +66,7 @@ export default function RecipeRequirementsEditor({ baseUrl, requirements, onChan
                             <div>
                                 <label className="mb-1 block text-xs font-bold text-[#6E473B]">Required quantity</label>
                                 <div className="flex">
-                                    <input required min="0.001" step="0.001" type="number" value={row.required_quantity} onChange={(event) => updateRequirement(index, "required_quantity", event.target.value)} className="min-w-0 flex-1 rounded-l-lg border border-r-0 border-[#E6CCA2] bg-white p-2.5 text-sm" />
+                                    <input required min="0.001" step="0.001" type="number" value={row.required_quantity} onChange={(event) => updateRequirement(index, "required_quantity", event.target.value)} onWheel={(event) => event.currentTarget.blur()} className="min-w-0 flex-1 rounded-l-lg border border-r-0 border-[#E6CCA2] bg-white p-2.5 text-sm" />
                                     <span className="flex min-w-14 items-center justify-center rounded-r-lg border border-[#E6CCA2] bg-[#F5EEDD] px-2 text-xs font-bold text-[#6E473B]">{row.unit || "unit"}</span>
                                 </div>
                             </div>

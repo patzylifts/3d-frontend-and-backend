@@ -10,6 +10,7 @@ import { useCustomerDialog } from "../../context/CustomerDialogContext";
 import Logistics from "../../components/Logistics";
 import ProductReviewForm from "../../components/customer/ProductReviewForm";
 import ChatBox from "../../components/chat/ChatBox";
+import CustomerQuotationPanel from "../../components/customer/CustomerQuotationPanel";
 import PrintablePaymentReceipt from "../../components/customer/PrintablePaymentReceipt";
 import ExistingCheckoutModal from "../../components/customer/ExistingCheckoutModal";
 import DeliveryChangeRequestModal from "../../components/customer/DeliveryChangeRequestModal";
@@ -396,6 +397,7 @@ export default function CustomerOrderDetailPage() {
         <div className="min-h-screen bg-[#FCF8EE] pb-16 antialiased">
             <div className="mx-auto max-w-6xl space-y-5 px-3 pt-5 text-[#542E19] [overflow-wrap:anywhere] sm:px-6 lg:px-8">
                 <OrderHeader order={order} onBack={() => navigate("/orders")} />
+                <CustomerQuotationPanel order={order} onUpdated={fetchOrder} />
                 <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.9fr)_minmax(19rem,1fr)]">
                     <div className="min-w-0 space-y-5">
                         <OrderedItems items={order.items} onPreview={id => { setSelectedCakeId(id); setShowCakeModal(true); }}
@@ -589,8 +591,6 @@ export default function CustomerOrderDetailPage() {
             <ChatBox
                 orderId={id}
                 isAdmin={false}
-                quotations={order.quotations || []}
-                onQuotationAccepted={fetchOrder}
                 onRefreshOrder={fetchOrder}
             />
 

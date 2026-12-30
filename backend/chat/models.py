@@ -40,6 +40,7 @@ class Quotation(models.Model):
         ("draft", "Draft"),
         ("pending", "Pending"),
         ("accepted", "Accepted"),
+        ("rejected", "Rejected by customer"),
         ("replaced", "Replaced"),
     ]
 

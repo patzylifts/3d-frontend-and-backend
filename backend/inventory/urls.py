@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import views
-from . import builder_views
+from . import builder_views, custom_recipe_views
 
 urlpatterns = [
     path("items/", views.inventory_items, name="inventory_items"),
@@ -13,4 +13,6 @@ urlpatterns = [
     path("low-stock/alerts/<int:alert_id>/retry/", views.retry_low_stock_alert_view, name="retry_low_stock_alert"),
     path("builder-presets/", builder_views.builder_presets, name="builder_presets"),
     path("builder-presets/<int:preset_id>/", builder_views.builder_preset_detail, name="builder_preset_detail"),
+    path("custom-cake-recipes/", custom_recipe_views.custom_cake_recipe_presets, name="custom_cake_recipe_presets"),
+    path("custom-cake-recipes/<int:preset_id>/", custom_recipe_views.custom_cake_recipe_preset_detail, name="custom_cake_recipe_preset_detail"),
 ]

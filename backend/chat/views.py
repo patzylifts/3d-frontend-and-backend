@@ -216,48 +216,25 @@ def unread_count(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def unread_per_order(request):
-
     if request.user.is_staff or request.user.is_superuser:
-
-        conversations = Conversation.objects.filter(
-            order__isnull=False
+        conversations = Conversation.objects.filter(order__isnull=False).annotate(
+            unread=Count(
+                "messages",
+                filter=Q(messages__sender_type__in=["customer", "system"], messages__read_by_admin=False),
+            )
         )
-
-        result = []
-
-        for convo in conversations:
-
-            unread = convo.messages.filter(
-                sender_type__in=["customer", "system"],
-                read_by_admin=False
-            ).count()
-
-            result.append({
-                "order": convo.order.id,
-                "unread": unread,
-            })
-
     else:
-
-        conversations = Conversation.objects.filter(
-            order__user=request.user
+        conversations = Conversation.objects.filter(order__user=request.user).annotate(
+            unread=Count(
+                "messages",
+                filter=Q(messages__sender_type__in=["admin", "system"], messages__read_by_customer=False),
+            )
         )
 
-        result = []
-
-        for convo in conversations:
-
-            unread = convo.messages.filter(
-                sender_type__in=["admin", "system"],
-                read_by_customer=False
-            ).count()
-
-            result.append({
-                "order": convo.order.id,
-                "unread": unread,
-            })
-
-    return Response(result)
+    return Response(
+        [{"order": order_id, "unread": unread} for order_id, unread in conversations.values_list("order_id", "unread")],
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 # ============================================================

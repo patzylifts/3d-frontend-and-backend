@@ -86,7 +86,7 @@ export default function AdminInventorySettings() {
             <div className="mx-auto max-w-5xl space-y-6">
                 <header>
                     <h1 className="text-3xl font-black">Inventory Notifications</h1>
-                    <p className="mt-1 text-sm text-[#8C6D58]">Configure the single admin number for ingredient and material low-stock alerts.</p>
+                    <p className="mt-1 text-sm text-[#8C6D58]">Configure the admin number for low-stock and restock recovery alerts.</p>
                 </header>
 
                 {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">{error}</p>}
@@ -121,8 +121,8 @@ export default function AdminInventorySettings() {
                 <section className="overflow-hidden rounded-2xl border border-[#E6CCA2] bg-white shadow-sm">
                     <div className="flex flex-col justify-between gap-3 border-b border-[#E6CCA2] p-6 sm:flex-row sm:items-center">
                         <div>
-                            <h2 className="text-lg font-black">Recent low-stock SMS attempts</h2>
-                            <p className="mt-1 text-sm text-[#8C6D58]">Failed attempts can be retried here; each retry uses the currently saved number.</p>
+                            <h2 className="text-lg font-black">Recent inventory SMS activity</h2>
+                            <p className="mt-1 text-sm text-[#8C6D58]">Low-stock and recovery messages appear here. Failed attempts can be retried using the currently saved number.</p>
                         </div>
                         <button type="button" onClick={refreshAlerts} disabled={refreshingAlerts} className="rounded-lg border border-[#E6CCA2] px-3 py-2 text-xs font-bold disabled:opacity-50">{refreshingAlerts ? "Refreshing..." : "Refresh attempts"}</button>
                     </div>
@@ -131,7 +131,9 @@ export default function AdminInventorySettings() {
                             {alerts.map((alert) => (
                                 <div key={alert.id} className="flex flex-col justify-between gap-3 p-5 sm:flex-row sm:items-center">
                                     <div>
-                                        <p className="font-bold">{alert.item_name}: {formatInventoryQuantity(alert.remaining_quantity)} {alert.unit} remaining</p>
+                                        <p className="font-bold">{alert.alert_type === "recovery" ? "Stock recovered" : "Low stock"}: {alert.item_name}</p>
+                                        <p className="text-sm">{formatInventoryQuantity(alert.remaining_quantity)} {alert.unit} on hand</p>
+                                        <p className="text-sm text-[#6E473B]">{alert.message}</p>
                                         <p className="text-sm text-[#8C6D58]">Minimum {formatInventoryQuantity(alert.minimum_stock_level)} {alert.unit} · {alert.is_stale ? "stale send attempt" : alert.status} · {alert.attempts} attempt(s)</p>
                                         {alert.last_error && <p role="alert" className="mt-1 text-sm text-red-700">{alert.last_error}</p>}
                                         {alert.recovery_note && <p className="mt-1 whitespace-pre-line text-sm text-amber-800">{alert.recovery_note}</p>}

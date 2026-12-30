@@ -361,10 +361,11 @@ def customer_order_detail(request, order_id):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+@transaction.atomic
 def accept_quotation(request, order_id):
 
     try:
-        order = Order.objects.get(
+        order = Order.objects.select_for_update().get(
             id=order_id,
             user=request.user
         )
@@ -387,9 +388,9 @@ def accept_quotation(request, order_id):
             status=400
         )
 
-    quotation = order.quotations.filter(
+    quotation = order.quotations.select_for_update().filter(
         status="pending"
-    ).order_by("-created_at").first()
+    ).order_by("-revision_number", "-pk").first()
 
     if not quotation:
         return Response(
@@ -397,72 +398,125 @@ def accept_quotation(request, order_id):
             status=400
         )
 
-    with transaction.atomic():
+    quotation.status = "accepted"
+    quotation.accepted_at = timezone.now()
+    quotation.save(
+        update_fields=[
+            "status",
+            "accepted_at",
+        ]
+    )
 
-        quotation.status = "accepted"
-        quotation.accepted_at = timezone.now()
-        quotation.save(
-            update_fields=[
-                "status",
-                "accepted_at",
-            ]
+    order.quotations.filter(
+        status="pending"
+    ).exclude(
+        id=quotation.id
+    ).update(
+        status="replaced"
+    )
+
+    order.quoted_price = quotation.amount
+    order.total_amount = quotation.amount
+    order.status = "awaiting_downpayment"
+
+    order_item = order.items.filter(
+        customization__uploaded_cake=True
+    ).first()
+
+    if order_item:
+        order_item.price = quotation.amount
+        order_item.save(
+            update_fields=["price"]
         )
 
-        order.quotations.filter(
-            status="pending"
-        ).exclude(
-            id=quotation.id
-        ).update(
-            status="replaced"
-        )
+    order.save(
+        update_fields=[
+            "quoted_price",
+            "total_amount",
+            "status",
+        ]
+    )
 
-        order.quoted_price = quotation.amount
-        order.total_amount = quotation.amount
-        order.status = "awaiting_downpayment"
+    conversation, _ = Conversation.objects.get_or_create(
+        order=order
+    )
 
-        order_item = order.items.filter(
-            customization__uploaded_cake=True
-        ).first()
+    system_message = ChatService.create_system_message(
+        conversation=conversation,
+        content=f"Quotation accepted · ₱{quotation.amount:,.2f}",
+        metadata={
+            "event": "quotation_accepted",
+            "quotation_id": quotation.id,
+            "order_id": order.id,
+            "amount": str(quotation.amount),
+            "status": "accepted",
+        },
+        read_by_customer=True,
+        read_by_admin=False,
+    )
 
-        if order_item:
-            order_item.price = quotation.amount
-            order_item.save(
-                update_fields=["price"]
-            )
-
-        order.save(
-            update_fields=[
-                "quoted_price",
-                "total_amount",
-                "status",
-            ]
-        )
-
-        conversation, _ = Conversation.objects.get_or_create(
-            order=order
-        )
-
-        system_message = ChatService.create_system_message(
-            conversation=conversation,
-            content=f"Quotation accepted · ₱{quotation.amount:,.2f}",
-            metadata={
-                "event": "quotation_accepted",
-                "quotation_id": quotation.id,
-                "order_id": order.id,
-                "amount": str(quotation.amount),
-                "status": "accepted",
-            },
-            read_by_customer=True,
-            read_by_admin=False,
-        )
-
-        transaction.on_commit(
-            lambda msg=system_message:
-            ChatService.broadcast_message(msg)
-        )
+    transaction.on_commit(
+        lambda msg=system_message:
+        ChatService.broadcast_message(msg),
+        robust=True,
+    )
 
     return Response({
         "message": "Quotation accepted successfully.",
+        "quotation": QuotationSerializer(quotation).data,
+        "order": OrderSerializer(order).data,
+    })
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@transaction.atomic
+def reject_quotation(request, order_id):
+    """Decline only the currently published revision and return it to admin review."""
+    order = Order.objects.select_for_update().filter(
+        pk=order_id, user=request.user, is_uploaded_cake=True
+    ).first()
+    if order is None:
+        return Response({"error": "Order not found."}, status=status.HTTP_404_NOT_FOUND)
+    if order.status != "awaiting_customer_response":
+        return Response(
+            {"error": "This order is not waiting for quotation approval."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        requested_id = int(request.data.get("quotation_id"))
+    except (TypeError, ValueError):
+        return Response({"error": "A quotation revision is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+    quotation = order.quotations.select_for_update().filter(status="pending").order_by("-revision_number", "-pk").first()
+    if quotation is None:
+        return Response({"error": "No active quotation found for this order."}, status=status.HTTP_409_CONFLICT)
+    if quotation.pk != requested_id:
+        return Response({"error": "This quotation was replaced. Review the latest revision."}, status=status.HTTP_409_CONFLICT)
+
+    quotation.status = "rejected"
+    quotation.save(update_fields=["status"])
+    order.status = "pending_review"
+    order.save(update_fields=["status"])
+
+    conversation, _ = Conversation.objects.get_or_create(order=order)
+    system_message = ChatService.create_system_message(
+        conversation=conversation,
+        content=f"Customer declined quotation revision {quotation.revision_number}.",
+        metadata={
+            "event": "quotation_rejected",
+            "quotation_id": quotation.pk,
+            "order_id": order.pk,
+            "revision_number": quotation.revision_number,
+            "status": "rejected",
+        },
+        read_by_customer=True,
+        read_by_admin=False,
+    )
+    transaction.on_commit(lambda msg=system_message: ChatService.broadcast_message(msg), robust=True)
+    return Response({
+        "message": "Quotation declined. The order is back with the bakery for review.",
         "quotation": QuotationSerializer(quotation).data,
         "order": OrderSerializer(order).data,
     })

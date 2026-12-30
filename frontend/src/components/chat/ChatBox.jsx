@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { authFetch, getAccessToken } from "../../utils/auth";
-import QuotationCard from "./QuotationCard";
 import { useUnread } from "../../context/UnreadContext";
 import { X, MessageSquare, Check } from "lucide-react";
 
 export default function ChatBox({
     orderId,
     isAdmin,
-    quotations = [],
-    onQuotationAccepted,
     onRefreshOrder,
 }) {
     const BASEURL = import.meta.env.VITE_DJANGO_BASE_URL;
@@ -21,19 +18,13 @@ export default function ChatBox({
     const socket = useRef(null);
     const bottomRef = useRef(null);
     const isOpenRef = useRef(false);
+    const seenMessageIdsRef = useRef(new Set());
     useEffect(() => {
         isOpenRef.current = isOpen;
     }, [isOpen]);
 
-    const { fetchUnread } = useUnread();
-    const currentQuotation = quotations.length
-        ? quotations[quotations.length - 1]
-        : null;
-
-    const previousQuotation = quotations.length > 1
-        ? quotations[quotations.length - 2]
-        : null;
-
+    const { fetchUnread, fetchUnreadOrders, unreadByOrder } = useUnread();
+    const orderUnreadCount = Number(unreadByOrder[String(orderId)]) || 0;
     const [socketStatus, setSocketStatus] = useState("connecting");
 
     const reconnectTimerRef = useRef(null);
@@ -48,6 +39,9 @@ export default function ChatBox({
 
     useEffect(() => {
         setMessages([]);
+        seenMessageIdsRef.current.clear();
+        setIsOpen(false);
+        void fetchUnreadOrders();
         loadConversation();
 
         activeOrderIdRef.current = orderId;
@@ -76,7 +70,7 @@ export default function ChatBox({
                 socket.current = null;
             }
         };
-    }, [orderId]);
+    }, [orderId, fetchUnreadOrders]);
 
     const firstLoad = useRef(true);
 
@@ -92,13 +86,14 @@ export default function ChatBox({
     }, [messages]);
 
     async function markConversationRead() {
-        await authFetch(
+        const response = await authFetch(
             `${BASEURL}/api/chat/orders/${orderId}/read/`,
             {
                 method: "POST",
             }
         );
-        fetchUnread();
+        if (!response.ok) return;
+        await Promise.all([fetchUnread(), fetchUnreadOrders()]);
     }
 
     async function loadConversation() {
@@ -116,6 +111,7 @@ export default function ChatBox({
             const loadedMessages = Array.isArray(data.messages)
                 ? data.messages
                 : [];
+            loadedMessages.forEach((msg) => seenMessageIdsRef.current.add(msg.id));
 
             setMessages((prev) => {
                 const merged = new Map();
@@ -175,8 +171,10 @@ export default function ChatBox({
             reconnectAttemptsRef.current = 0;
             setSocketStatus("connected");
 
-            // Sync messages that may have arrived while disconnected.
-            void loadConversation();
+            // Sync saved messages and read state after reconnecting.
+            void loadConversation().then(() => isOpenRef.current
+                ? markConversationRead()
+                : Promise.all([fetchUnread(), fetchUnreadOrders()]));
         };
 
         ws.onmessage = (event) => {
@@ -201,6 +199,9 @@ export default function ChatBox({
                 attachment: data.attachment || null,
                 created_at: data.created_at,
             };
+
+            if (seenMessageIdsRef.current.has(incomingMessage.id)) return;
+            seenMessageIdsRef.current.add(incomingMessage.id);
 
             const expectedSender = isAdmin ? "admin" : "customer";
 
@@ -240,9 +241,10 @@ export default function ChatBox({
             });
 
             if (isOpenRef.current) {
-                markConversationRead();
+                void markConversationRead();
             } else {
-                fetchUnread();
+                void fetchUnread();
+                void fetchUnreadOrders();
             }
         };
 
@@ -376,6 +378,7 @@ export default function ChatBox({
             <button
                 id="order-chat-toggle"
                 aria-expanded={isOpen}
+                aria-label={orderUnreadCount > 0 ? `Open order chat, ${orderUnreadCount} unread messages` : "Open order chat"}
                 onClick={async () => {
                     const opening = !isOpen;
                     setIsOpen(opening);
@@ -385,13 +388,13 @@ export default function ChatBox({
                         await loadConversation();
                     }
                 }}
-                className={`fixed bottom-5 right-5 z-40 w-14 h-14 rounded-full bg-orange-500 text-white shadow-lg flex items-center justify-center hover:bg-orange-600 transition ${isOpen ? "opacity-0 pointer-events-none" : "opacity-100"}`}
+                className={`fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-orange-500 text-white shadow-lg transition hover:bg-orange-600 ${isOpen ? "opacity-0 pointer-events-none" : "opacity-100"}`}
             >
                 {isOpen ? <X className="w-6 h-6" /> : <MessageSquare className="w-6 h-6" />}
+                {!isOpen && orderUnreadCount > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-rose-600 px-1 text-[10px] font-black leading-none text-white shadow">{orderUnreadCount > 99 ? "99+" : orderUnreadCount}</span>}
             </button>
 
             <div
-                id={!isAdmin && currentQuotation ? "quotation" : undefined}
                 data-order-chat="true"
                 className={`fixed top-20 bottom-0 right-0 bg-white border-l shadow-2xl z-30 flex flex-col transition-transform duration-300 ${isOpen ? "translate-x-0 w-full md:w-[380px]" : "translate-x-full w-full md:w-[380px]"}`}
             >
@@ -406,17 +409,6 @@ export default function ChatBox({
                             ×
                         </button>
                     </div>
-                    {currentQuotation && (
-                        <QuotationCard
-                            quotation={currentQuotation}
-                            previousQuotation={previousQuotation}
-                            isAdmin={isAdmin}
-                            onAccepted={async () => {
-                                await onQuotationAccepted?.();
-                                await loadConversation();
-                            }}
-                        />
-                    )}
                     <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2">
                         {messages
                             .filter((msg) => msg.message_type !== "quotation")

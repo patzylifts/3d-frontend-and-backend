@@ -27,6 +27,7 @@ from .models import (
     OrderItemInventoryStatus,
     OrderItemInventoryRequirement,
     ProductRequirement,
+    CustomCakeRecipePreset,
 )
 
 
@@ -70,6 +71,57 @@ class InventoryApiTests(APITestCase):
         self.assertEqual([row["id"] for row in response.data], [item.id])
         self.assertEqual(response.data[0]["quantity"], "0.000")
         self.assertEqual(response.data[0]["minimum_stock_level"], "100.000")
+
+    def test_custom_cake_recipe_preset_saves_and_returns_selected_inventory_items(self):
+        _, flour = self.create_item(name="Recipe flour")
+        _, sugar = self.create_item(name="Recipe sugar")
+        payload = {
+            "name": "Vanilla reference cake",
+            "requirements": [
+                {"inventory_item": flour.pk, "required_quantity": "500.000"},
+                {"inventory_item": sugar.pk, "required_quantity": "250.000"},
+            ],
+        }
+
+        created = self.client.post("/api/inventory/custom-cake-recipes/", payload, format="json")
+
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(len(created.data["requirements"]), 2)
+        self.assertEqual(created.data["requirements"][0]["unit"], "g")
+        listed = self.client.get("/api/inventory/custom-cake-recipes/")
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.data[0]["name"], "Vanilla reference cake")
+        self.assertEqual(CustomCakeRecipePreset.objects.count(), 1)
+        self.assertEqual(InventoryTransaction.objects.count(), 0)
+
+    def test_custom_cake_recipe_preset_rejects_duplicate_items_and_names(self):
+        _, flour = self.create_item(name="Recipe duplicate flour")
+        base = {
+            "name": "Custom recipe duplicate check",
+            "requirements": [
+                {"inventory_item": flour.pk, "required_quantity": "100.000"},
+                {"inventory_item": flour.pk, "required_quantity": "200.000"},
+            ],
+        }
+        duplicate_rows = self.client.post("/api/inventory/custom-cake-recipes/", base, format="json")
+        self.assertEqual(duplicate_rows.status_code, 400)
+        self.assertFalse(CustomCakeRecipePreset.objects.exists())
+
+        base["requirements"] = [{"inventory_item": flour.pk, "required_quantity": "100.000"}]
+        created = self.client.post("/api/inventory/custom-cake-recipes/", base, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        duplicate_name = self.client.post("/api/inventory/custom-cake-recipes/", base, format="json")
+        self.assertEqual(duplicate_name.status_code, 400)
+
+    def test_custom_cake_recipe_preset_requires_active_inventory_item(self):
+        _, flour = self.create_item(name="Inactive recipe flour")
+        flour.is_active = False
+        flour.save(update_fields=["is_active"])
+        response = self.client.post("/api/inventory/custom-cake-recipes/", {
+            "name": "Inactive ingredient recipe",
+            "requirements": [{"inventory_item": flour.pk, "required_quantity": "100.000"}],
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
 
     def test_admin_can_update_inventory_item_details_but_not_quantity(self):
         _, item = self.create_item()
@@ -906,12 +958,15 @@ class LowStockNotificationTests(APITestCase):
         self.assertEqual(restock.status_code, 200)
         self.item.refresh_from_db()
         self.assertFalse(self.item.low_stock_alert_active)
+        recovery = LowStockAlert.objects.get(alert_type=LowStockAlert.AlertType.RECOVERY)
+        self.assertEqual(recovery.status, LowStockAlert.Status.SENT)
+        self.assertIn("back above its minimum", recovery.message)
 
         with self.captureOnCommitCallbacks(execute=True):
             later_crossing = self.adjust("deduct", "36.000")
         self.assertEqual(later_crossing.status_code, 200)
-        self.assertEqual(LowStockAlert.objects.filter(inventory_item=self.item).count(), 2)
-        self.assertEqual(sms.call_count, 2)
+        self.assertEqual(LowStockAlert.objects.filter(inventory_item=self.item).count(), 3)
+        self.assertEqual(sms.call_count, 3)
 
     @patch("inventory.services.send_sms", return_value={"success": True})
     def test_items_have_independent_crossing_states(self, sms):

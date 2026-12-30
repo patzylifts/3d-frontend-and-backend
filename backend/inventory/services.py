@@ -177,6 +177,27 @@ def record_low_stock_transition(*, item, previous_quantity, inventory_transactio
         if item.low_stock_alert_active:
             item.low_stock_alert_active = False
             item.save(update_fields=["low_stock_alert_active", "updated_at"])
+            message = (
+                "Smiley Page Corner stock recovered: "
+                f"{item.name} is back above its minimum. Current stock is "
+                f"{item.quantity} {item.unit}; minimum is "
+                f"{item.minimum_stock_level} {item.unit}."
+            )
+            alert = LowStockAlert.objects.create(
+                inventory_item=item,
+                inventory_transaction=inventory_transaction,
+                alert_type=LowStockAlert.AlertType.RECOVERY,
+                cycle=item.low_stock_alert_cycle,
+                item_name=item.name,
+                remaining_quantity=item.quantity,
+                minimum_stock_level=item.minimum_stock_level,
+                unit=item.unit,
+                message=message,
+            )
+            transaction.on_commit(
+                lambda alert_id=alert.pk: deliver_low_stock_alert(alert_id), robust=True
+            )
+            return alert
         return None
 
     if previous_quantity <= item.minimum_stock_level or item.low_stock_alert_active:
@@ -193,6 +214,7 @@ def record_low_stock_transition(*, item, previous_quantity, inventory_transactio
     alert = LowStockAlert.objects.create(
         inventory_item=item,
         inventory_transaction=inventory_transaction,
+        alert_type=LowStockAlert.AlertType.LOW_STOCK,
         cycle=item.low_stock_alert_cycle,
         item_name=item.name,
         remaining_quantity=item.quantity,

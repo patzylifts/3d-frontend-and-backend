@@ -249,7 +249,7 @@ class LowStockAlertSerializer(serializers.ModelSerializer):
     class Meta:
         model = LowStockAlert
         fields = [
-            "id", "inventory_item", "item_name", "remaining_quantity",
+            "id", "inventory_item", "alert_type", "message", "item_name", "remaining_quantity",
             "minimum_stock_level", "unit", "status", "attempts", "last_error",
             "recovery_note", "is_stale", "recipient_used", "created_at",
             "attempted_at", "sent_at",

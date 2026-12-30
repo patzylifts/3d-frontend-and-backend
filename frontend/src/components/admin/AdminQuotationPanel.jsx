@@ -95,12 +95,12 @@ export default function AdminQuotationPanel({ orderId, status, quotations = [], 
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                     <label className="flex min-w-0 flex-1 flex-col gap-1 whitespace-nowrap text-xs font-bold sm:flex-row sm:items-center sm:gap-2">
                         Quantity
-                        <input type="number" min="0.001" step="0.001" value={line.quantity} onChange={(event) => updateLine(index, "quantity", event.target.value)}
+                        <input type="number" min="0.001" step="0.001" value={line.quantity} onChange={(event) => updateLine(index, "quantity", event.target.value)} onWheel={(event) => event.currentTarget.blur()}
                             className="w-full min-w-0 rounded-lg border border-[#E6CCA2] bg-white px-2 py-2 text-sm sm:max-w-20" disabled={submitting} />
                     </label>
                     <label className="flex min-w-0 flex-1 flex-col gap-1 whitespace-nowrap text-xs font-bold sm:flex-row sm:items-center sm:gap-2">
                         Unit price
-                        <input type="number" min="0" step="0.01" value={line.unit_price} onChange={(event) => updateLine(index, "unit_price", event.target.value)}
+                        <input type="number" min="0" step="0.01" value={line.unit_price} onChange={(event) => updateLine(index, "unit_price", event.target.value)} onWheel={(event) => event.currentTarget.blur()}
                             placeholder="0.00" className="w-full min-w-0 rounded-lg border border-[#E6CCA2] bg-white px-2 py-2 text-sm placeholder:text-stone-500" disabled={submitting} />
                     </label>
                     <button type="button" onClick={() => setLines((current) => current.filter((_, i) => i !== index))}

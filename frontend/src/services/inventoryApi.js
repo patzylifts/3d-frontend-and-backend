@@ -58,3 +58,14 @@ export function updateBuilderRecipePreset(baseUrl, presetId, values) {
         body: JSON.stringify(values),
     });
 }
+
+export function getCustomCakeRecipePresets(baseUrl) {
+    return requestInventoryApi(baseUrl, "custom-cake-recipes/");
+}
+
+export function saveCustomCakeRecipePreset(baseUrl, values, presetId) {
+    return requestInventoryApi(baseUrl, presetId ? `custom-cake-recipes/${presetId}/` : "custom-cake-recipes/", {
+        method: presetId ? "PATCH" : "POST",
+        body: JSON.stringify(values),
+    });
+}

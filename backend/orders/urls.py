@@ -13,6 +13,7 @@ urlpatterns = [
     path('customer/orders/', views.customer_orders),
     path('customer/orders/<int:order_id>/', views.customer_order_detail, name='customer_order_detail'),
     path('<int:order_id>/accept-quotation/', views.accept_quotation, name='accept_quotation'),
+    path('<int:order_id>/reject-quotation/', views.reject_quotation, name='reject_quotation'),
     path('<int:order_id>/cancel/', cancel_order, name='cancel_order'),
     path('customer/orders/<int:order_id>/delivery-change-requests/', views.create_delivery_change_request, name='create_delivery_change_request'),
     

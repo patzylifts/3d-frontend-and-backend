@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { formatInventoryInput } from "../../utils/inventoryFormatting";
+import { INVENTORY_CATALOG } from "../../utils/inventoryCatalog";
 
 const UNIT_OPTIONS = {
     ingredient: ["g", "kg", "mL", "L", "pcs"],
@@ -18,9 +19,10 @@ function emptyItem(category) {
     };
 }
 
-export default function InventoryItemForm({ item, defaultCategory, saving, onSave, onCancel }) {
+export default function InventoryItemForm({ item, defaultCategory, items = [], saving, onSave, onCancel }) {
     const [values, setValues] = useState(() => emptyItem(defaultCategory));
     const [minimumDirty, setMinimumDirty] = useState(false);
+    const [catalogChoice, setCatalogChoice] = useState("");
 
     useEffect(() => {
         setValues(item ? {
@@ -31,6 +33,7 @@ export default function InventoryItemForm({ item, defaultCategory, saving, onSav
             is_active: item.is_active,
         } : emptyItem(defaultCategory));
         setMinimumDirty(false);
+        setCatalogChoice("");
     }, [item, defaultCategory]);
 
     const update = (event) => {
@@ -66,6 +69,17 @@ export default function InventoryItemForm({ item, defaultCategory, saving, onSav
     if (item && item.category === values.category && item.unit && !availableUnits.includes(item.unit)) {
         availableUnits.push(item.unit);
     }
+    const availableCatalog = INVENTORY_CATALOG.filter((entry) =>
+        entry.category === values.category && !items.some((existing) => existing.name.trim().toLowerCase() === entry.name.toLowerCase()),
+    );
+    const selectCatalogItem = (event) => {
+        const name = event.target.value;
+        setCatalogChoice(name);
+        if (!name) return;
+        const entry = INVENTORY_CATALOG.find((candidate) => candidate.name === name);
+        const units = entry?.units || [];
+        setValues((current) => ({ ...current, name, unit: units.includes(current.unit) ? current.unit : (units[0] || "") }));
+    };
 
     return (
         <form onSubmit={submit} className="space-y-4 rounded-2xl border border-[#E6CCA2] bg-white p-5 shadow-sm">
@@ -74,6 +88,13 @@ export default function InventoryItemForm({ item, defaultCategory, saving, onSav
                 <button type="button" onClick={onCancel} className="text-sm font-bold text-[#8C6D58]">Close</button>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
+                {!item && <label className="text-sm font-bold sm:col-span-2">Start from a common supply (optional)
+                    <select value={catalogChoice} onChange={selectCatalogItem} className="mt-1 w-full rounded-lg border border-[#E6CCA2] bg-white p-2.5 font-normal">
+                        <option value="">Choose a suggested item or create a custom one</option>
+                        {availableCatalog.map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
+                    </select>
+                    <span className="mt-1 block text-xs font-normal text-[#8C6D58]">Suggestions do not create inventory until you save. Existing inventory items are hidden to prevent duplicates.</span>
+                </label>}
                 <label className="text-sm font-bold">Name
                     <input name="name" value={values.name} onChange={update} required maxLength={150} className="mt-1 w-full rounded-lg border border-[#E6CCA2] p-2.5 font-normal" />
                 </label>

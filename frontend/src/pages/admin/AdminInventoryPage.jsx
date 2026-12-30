@@ -79,7 +79,7 @@ export default function AdminInventoryPage() {
     }, [error, showAlert]);
 
     useEffect(() => {
-        if (activeSection === "transactions") {
+        if (activeSection === "transactions" || activeSection === "overview") {
             let current = true;
             setLoadingHistory(true);
             getInventoryTransactions(baseUrl)
@@ -347,12 +347,27 @@ export default function AdminInventoryPage() {
                 </div>
 
                 <nav aria-label="Inventory sections" className="flex flex-wrap gap-2 rounded-2xl border border-[#E6CCA2] bg-white p-2">
-                    {[["items", "Inventory items"], ["products", "Product recipes"], ["builder", "3D builder recipes"], ["transactions", "Transaction history"]].map(([key, label]) => <button key={key} type="button" onClick={() => setActiveSection(key)} className={`rounded-xl px-4 py-2 text-sm font-bold ${activeSection === key ? "bg-[#6E473B] text-white" : "text-[#6E473B] hover:bg-[#FFFCF6]"}`}>{label}</button>)}
+                    {[["overview", "Overview"], ["items", "Inventory items"], ["products", "Product recipes"], ["builder", "3D builder recipes"], ["transactions", "Stock activity"]].map(([key, label]) => <button key={key} type="button" onClick={() => setActiveSection(key)} className={`rounded-xl px-4 py-2 text-sm font-bold ${activeSection === key ? "bg-[#6E473B] text-white" : "text-[#6E473B] hover:bg-[#FFFCF6]"}`}>{label}</button>)}
                 </nav>
 
-                {activeSection === "products" && <section className="rounded-2xl border border-[#E6CCA2] bg-white p-5"><h2 className="font-black">Standard product recipes</h2><p className="mt-1 text-sm text-[#8C6D58]">Product ingredient and material requirements are managed in the existing product editor.</p><Link to="/admin/products" className="mt-4 inline-flex rounded-lg bg-[#6E473B] px-4 py-2 text-sm font-bold text-white">Open product management</Link></section>}
+                {activeSection === "overview" && <section className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
+                    <div className="space-y-4">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="rounded-xl border border-[#E6CCA2] bg-white p-4"><p className="text-xs font-bold uppercase text-[#8C6D58]">Active inventory items</p><p className="mt-1 text-2xl font-black">{items.filter((item) => item.is_active).length}</p></div>
+                            <div className="rounded-xl border border-[#E6CCA2] bg-white p-4"><p className="text-xs font-bold uppercase text-[#8C6D58]">Low stock</p><p className="mt-1 text-2xl font-black text-amber-700">{items.filter((item) => item.is_active && Number(item.quantity) > 0 && Number(item.quantity) <= Number(item.minimum_stock_level)).length}</p></div>
+                            <div className="rounded-xl border border-[#E6CCA2] bg-white p-4"><p className="text-xs font-bold uppercase text-[#8C6D58]">Out of stock</p><p className="mt-1 text-2xl font-black text-red-700">{items.filter((item) => item.is_active && Number(item.quantity) <= 0).length}</p></div>
+                            <div className="rounded-xl border border-[#E6CCA2] bg-white p-4"><p className="text-xs font-bold uppercase text-[#8C6D58]">Need replenishment</p><p className="mt-1 text-2xl font-black">{items.filter((item) => item.is_active && Number(item.quantity) <= Number(item.minimum_stock_level)).length}</p></div>
+                        </div>
+                        <div className="rounded-xl border border-[#E6CCA2] bg-white p-4">
+                            <h2 className="font-black">Items to replenish</h2>
+                            <div className="mt-3 space-y-2">{items.filter((item) => item.is_active && Number(item.quantity) <= Number(item.minimum_stock_level)).length ? items.filter((item) => item.is_active && Number(item.quantity) <= Number(item.minimum_stock_level)).slice(0, 8).map((item) => <div key={item.id} className="flex flex-wrap justify-between gap-2 border-t border-[#EFE4D1] pt-2 text-sm"><span className="font-semibold">{item.name}</span><span className="text-amber-800">{formatInventoryQuantity(item.quantity)} {item.unit} left · minimum {formatInventoryQuantity(item.minimum_stock_level)}</span></div>) : <p className="text-sm text-[#8C6D58]">Everything is above its minimum stock level.</p>}</div>
+                        </div>
+                    </div>
+                    <div className="rounded-xl border border-[#E6CCA2] bg-white p-4"><h2 className="font-black">Recent stock activity</h2>{loadingHistory ? <p className="mt-3 text-sm">Loading activity...</p> : transactions.length ? <div className="mt-3 divide-y divide-[#EFE4D1]">{transactions.slice(0, 8).map((row) => <div key={row.id} className="py-2 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>{row.inventory_item_name}</strong><span className={Number(row.quantity_change) < 0 ? "font-bold text-red-700" : "font-bold text-green-700"}>{Number(row.quantity_change) > 0 ? "+" : ""}{formatInventoryQuantity(row.quantity_change)} {row.unit}</span></div><p className="text-xs text-[#8C6D58]">{row.transaction_type_display || row.transaction_type} · {row.reason}</p></div>)}</div> : <p className="mt-3 text-sm text-[#8C6D58]">No stock activity has been recorded yet.</p>}<button type="button" onClick={() => setActiveSection("transactions")} className="mt-3 text-sm font-bold text-[#6E473B] underline">View all stock activity</button></div>
+                </section>}
+                {activeSection === "products" && <section className="rounded-2xl border border-[#E6CCA2] bg-white p-5"><h2 className="font-black">Standard product recipes</h2><p className="mt-1 text-sm text-[#8C6D58]">Set ingredients and amounts per cake in the product editor. Saved order snapshots are used for stock deduction.</p><Link to="/admin/products" className="mt-4 inline-flex rounded-lg bg-[#6E473B] px-4 py-2 text-sm font-bold text-white">Open product management</Link></section>}
                 {activeSection === "builder" && <AdminBuilderRecipes />}
-                {activeSection === "items" && showItemForm && <InventoryItemForm item={editingItem} defaultCategory={activeCategory} saving={saving} onSave={saveItem} onCancel={() => { setShowItemForm(false); setEditingItem(null); }} />}
+                {activeSection === "items" && showItemForm && <InventoryItemForm item={editingItem} items={items} defaultCategory={activeCategory} saving={saving} onSave={saveItem} onCancel={() => { setShowItemForm(false); setEditingItem(null); }} />}
                 {activeSection === "items" && adjustingItem && <InventoryAdjustmentForm item={adjustingItem} saving={saving} onAdjust={adjustItem} onCancel={() => setAdjustingItem(null)} />}
 
                 {activeSection === "items" && <section className="overflow-hidden rounded-2xl border border-[#E6CCA2] bg-white shadow-sm">

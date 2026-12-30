@@ -93,6 +93,54 @@ class StructuredQuotationTests(APITestCase):
         self.order_item.refresh_from_db()
         self.assertEqual(self.order_item.price, Decimal("975.00"))
 
+    def test_acceptance_selects_latest_revision_when_multiple_pending_rows_exist(self):
+        older = Quotation.objects.create(order=self.order, created_by=self.admin, amount=Decimal("700.00"), status="pending", revision_number=1)
+        latest = Quotation.objects.create(order=self.order, created_by=self.admin, amount=Decimal("975.00"), status="pending", revision_number=2)
+        self.order.status = "awaiting_customer_response"
+        self.order.save(update_fields=["status"])
+        self.client.force_authenticate(self.customer)
+
+        response = self.client.post(f"/api/orders/{self.order.pk}/accept-quotation/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["quotation"]["id"], latest.pk)
+        older.refresh_from_db()
+        self.assertEqual(older.status, "replaced")
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.total_amount, Decimal("975.00"))
+
+    def test_customer_can_decline_current_quotation_and_order_returns_to_admin_review(self):
+        quote = Quotation.objects.create(order=self.order, created_by=self.admin, amount=Decimal("975.00"), status="pending", revision_number=1)
+        self.order.status = "awaiting_customer_response"
+        self.order.save(update_fields=["status"])
+        self.client.force_authenticate(self.customer)
+
+        response = self.client.post(f"/api/orders/{self.order.pk}/reject-quotation/", {"quotation_id": quote.pk}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        quote.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(quote.status, "rejected")
+        self.assertEqual(self.order.status, "pending_review")
+        system_message = Message.objects.get(conversation__order=self.order, metadata__event="quotation_rejected")
+        self.assertTrue(system_message.read_by_customer)
+        self.assertFalse(system_message.read_by_admin)
+
+    def test_customer_cannot_decline_an_outdated_revision(self):
+        older = Quotation.objects.create(order=self.order, created_by=self.admin, amount=Decimal("700.00"), status="pending", revision_number=1)
+        newer = Quotation.objects.create(order=self.order, created_by=self.admin, amount=Decimal("975.00"), status="pending", revision_number=2)
+        self.order.status = "awaiting_customer_response"
+        self.order.save(update_fields=["status"])
+        self.client.force_authenticate(self.customer)
+
+        response = self.client.post(f"/api/orders/{self.order.pk}/reject-quotation/", {"quotation_id": older.pk}, format="json")
+
+        self.assertEqual(response.status_code, 409)
+        older.refresh_from_db()
+        newer.refresh_from_db()
+        self.assertEqual(older.status, "pending")
+        self.assertEqual(newer.status, "pending")
+
 
 class AdminDashboardStatusFilterTests(APITestCase):
     endpoint = "/api/orders/admin/dashboard/"

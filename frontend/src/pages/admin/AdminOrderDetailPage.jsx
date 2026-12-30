@@ -206,7 +206,6 @@ export default function AdminOrderDetailPage() {
             <ChatBox
                 orderId={id}
                 isAdmin={true}
-                quotations={order.quotations || []}
                 onRefreshOrder={fetchOrder}
             />
 
